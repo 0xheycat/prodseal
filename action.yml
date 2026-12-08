@@ -1,0 +1,116 @@
+name: "ProdSeal Preflight Audit"
+description: "Run zero-dependency ProdSeal codebase preflight scan with SARIF 2.1.0 output, deterministic score, and GitHub Step Summary."
+author: "0xheycat"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  path:
+    description: "Target directory to scan relative to the workspace."
+    required: false
+    default: "."
+  fail-on:
+    description: "Severity or bucket threshold to fail the step (p0, p1, p2, any, none, or a specific bucket)."
+    required: false
+    default: "p0"
+  sarif-file:
+    description: "Path to write the SARIF 2.1.0 report."
+    required: false
+    default: "prodseal.sarif"
+  compare-baseline:
+    description: "Optional baseline JSON file path for zero-regression ratcheting."
+    required: false
+    default: ""
+  ignore:
+    description: "Optional comma-separated glob patterns to ignore."
+    required: false
+    default: ""
+  summary:
+    description: "Append a Markdown preflight receipt to GITHUB_STEP_SUMMARY (true or false)."
+    required: false
+    default: "true"
+
+outputs:
+  exit-code:
+    description: "Exit code returned by the ProdSeal preflight scanner."
+    value: ${{ steps.prodseal.outputs.exit_code }}
+  sarif-file:
+    description: "Path to the generated SARIF 2.1.0 file."
+    value: ${{ steps.prodseal.outputs.sarif_file }}
+  score:
+    description: "Deterministic 0-100 production-readiness score."
+    value: ${{ steps.prodseal.outputs.score }}
+  verdict:
+    description: "Deterministic release verdict (SHIP READY, NEEDS FIXES, or BLOCKED)."
+    value: ${{ steps.prodseal.outputs.verdict }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Run ProdSeal preflight scan"
+      id: prodseal
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_COMPARE_BASELINE: ${{ inputs.compare-baseline }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+      run: |
+        set -euo pipefail
+
+        EXTRA_ARGS=()
+        if [ -n "$INPUT_COMPARE_BASELINE" ]; then
+          EXTRA_ARGS+=(--compare-baseline "$INPUT_COMPARE_BASELINE")
+        fi
+        if [ -n "$INPUT_IGNORE" ]; then
+          IFS=',' read -r -a IGNORE_LIST <<< "$INPUT_IGNORE"
+          for pattern in "${IGNORE_LIST[@]}"; do
+            trimmed="$(echo "$pattern" | xargs)"
+            if [ -n "$trimmed" ]; then
+              EXTRA_ARGS+=(--ignore "$trimmed")
+            fi
+          done
+        fi
+
+        SCAN_JSON="$(mktemp)"
+        SCORE_JSON="$(mktemp)"
+        trap 'rm -f "$SCAN_JSON" "$SCORE_JSON"' EXIT
+
+        set +e
+        if [ "$INPUT_FAIL_ON" = "none" ] || [ -z "$INPUT_FAIL_ON" ]; then
+          node "$ACTION_PATH/bin/cli.mjs" scan "$INPUT_PATH" --format json "${EXTRA_ARGS[@]}" > "$SCAN_JSON"
+          SCAN_EXIT=$?
+        else
+          node "$ACTION_PATH/bin/cli.mjs" scan "$INPUT_PATH" --format json --fail-on "$INPUT_FAIL_ON" "${EXTRA_ARGS[@]}" > "$SCAN_JSON"
+          SCAN_EXIT=$?
+        fi
+        set -e
+
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          mkdir -p "$(dirname "$INPUT_SARIF_FILE")"
+          node "$ACTION_PATH/bin/cli.mjs" scan "$INPUT_PATH" --format sarif "${EXTRA_ARGS[@]}" > "$INPUT_SARIF_FILE" || true
+        fi
+
+        if [ "$INPUT_SUMMARY" = "true" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          node "$ACTION_PATH/bin/cli.mjs" scan "$INPUT_PATH" --format markdown "${EXTRA_ARGS[@]}" >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+
+        SCORE_VAL=""
+        VERDICT_VAL=""
+        if node "$ACTION_PATH/bin/cli.mjs" score --scan "$SCAN_JSON" --format json > "$SCORE_JSON" 2>/dev/null; then
+          SCORE_VAL="$(node -e 'const fs=require("node:fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.totalScore ?? d.score ?? ""));' "$SCORE_JSON" 2>/dev/null || true)"
+          VERDICT_VAL="$(node -e 'const fs=require("node:fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.verdict ?? ""));' "$SCORE_JSON" 2>/dev/null || true)"
+        fi
+
+        {
+          echo "exit_code=$SCAN_EXIT"
+          echo "sarif_file=$INPUT_SARIF_FILE"
+          echo "score=$SCORE_VAL"
+          echo "verdict=$VERDICT_VAL"
+        } >> "$GITHUB_OUTPUT"
+
+        exit "$SCAN_EXIT"

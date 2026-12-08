@@ -1,0 +1,23 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "prodseal",
+  "version": "1.0.0",
+  "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness rubric, headless DOM probe, and multi-domain hardening skill.",
+  "author": {
+    "name": "0xheycat",
+    "url": "https://github.com/0xheycat"
+  },
+  "homepage": "https://github.com/0xheycat/prodseal",
+  "repository": "https://github.com/0xheycat/prodseal",
+  "license": "MIT",
+  "keywords": [
+    "prodseal",
+    "code-audit",
+    "security-scanner",
+    "production-readiness",
+    "sarif",
+    "owasp",
+    "wcag",
+    "core-web-vitals"
+  ]
+}

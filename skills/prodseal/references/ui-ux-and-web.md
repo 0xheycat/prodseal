@@ -1,0 +1,89 @@
+# Domain Playbook: UI/UX, Responsive Layout, Accessibility (WCAG 2.2 AA) & Web Performance
+
+Load this module whenever the project renders a Web, SaaS, Storefront, Dashboard, or Hybrid Webview (Electron/Tauri/Capacitor) UI.
+
+---
+
+## 1. Responsive Breakpoints & Overflow Traps (`WCAG 1.4.10 Reflow`)
+
+Audit every shell, navbar, sidebar, drawer/modal, data table, card grid, and form across:
+- **Mobile:** `320px`, `375px`, `390px`
+- **Tablet:** `768px`
+- **Desktop / Ultra-wide:** `1024px`, `1280px`, `1440px`, `1920px`
+
+### High-Frequency Layout Defects
+- **Zero horizontal overflow (`WCAG 1.4.10`):** `document.documentElement.scrollWidth <= window.innerWidth` at every breakpoint from `320px` to `1920px`. Flag `html/body { overflow-x: hidden }` used as a band-aid (note: `overflow-x: clip` preserves `position: sticky`, but the overflowing descendant must still be fixed at its root).
+- **`100vw` scrollbar trap:** Replace `w-screen` / `width: 100vw` inside vertically scrollable documents with `w-full` / `100%` so classic scrollbars never trigger a `15px` horizontal leak.
+- **Flex & Grid blowout:** Flex/grid children holding dynamic text, URLs, emails, hashes, or localized strings MUST set `min-w-0` on the flex/grid container and use `truncate`, `break-words`, or `line-clamp-*`.
+- **Rigid widths & wide tables:** Flag fixed widths (e.g. `w-[480px]`, `min-w-[640px]`) lacking responsive prefixes or an `overflow-x-auto` scroll container with accessible scroll cues.
+- **Dynamic viewport height & safe areas:** Prefer `100dvh` (`min-h-dvh`) over `100vh` (with progressive `100vh` fallback only when immediately followed by `100dvh`); honor `env(safe-area-inset-*)` on notched/mobile viewports.
+- **Sticky/fixed occlusion (`WCAG 2.4.11 Focus Not Obscured`):** Sticky headers, cookie banners, bottom navbars, floating action buttons (FABs), and toast stacks must NEVER cover focused inputs, links, or primary form submit buttons. Maintain a documented, bounded `z-index` token scale and set `scroll-margin-top` / `scroll-padding-top` to match sticky header height.
+
+### Design Tokens, Dark Mode & Reduced Motion
+- **Token hygiene:** Consolidate magic hex colors, spacing steps, radii, and shadows into design tokens—CSS custom properties, Tailwind v3 `tailwind.config.*`, or **Tailwind v4 `@theme` blocks** (`@theme { --color-brand: ...; --font-sans: ...; }`). Avoid unlayered `!important` overrides outside reduced-motion resets.
+- **Visual hierarchy:** Enforce consistent container max-widths, page gutters, vertical section rhythm, equalized grid card heights (`h-full flex flex-col` + `mt-auto` on footer actions), and a single unmistakable primary CTA per view.
+- **Dark mode & `color-scheme`:** Declare `color-scheme: light dark` (or explicit per-theme `color-scheme`) on `:root` so native form controls, scrollbars, and autofill never render dark-on-dark or white-on-light invisible text. Verify contrast in **every** supported theme.
+- **Motion safety:** Wrap transitions, parallax, marquee loops, and auto-playing animations in `@media (prefers-reduced-motion: reduce)` fallbacks (or Tailwind `motion-reduce:*`) so vestibular triggers are disabled when requested.
+
+---
+
+## 2. Typography, Locale & Font System
+
+- **Font delivery & CLS:** Use `next/font`, self-hosted `.woff2` `@font-face` with `font-display: swap` / `optional`, or a single deduplicated `<link>` with `preconnect`. Remove duplicate imports and unused weights.
+- **Family discipline:** Restrict to 1–2 intentional font families (+ monospace for code, IDs, metrics). Flag accidental fallback leaks (`Times New Roman` / unstyled system serif).
+- **Scale, measure & line-height:** Maintain a clear scale (`h1 > h2 > h3 > body > caption`) using `clamp()` or clean responsive steps so mobile headings never clip. Keep long-form reading width within `55–75ch` (`max-w-prose`); body line-height `1.5–1.7`, headings `1.1–1.25`.
+- **Minimum font sizes (`WCAG 1.4.4` & iOS Safari):** Essential UI copy `>= 12–14px` (body `14–16px`); mobile `<input>`, `<textarea>`, and `<select>` MUST be **`>= 16px`** to prevent iOS Safari forced auto-zoom.
+- **Numeric precision:** Apply `font-variant-numeric: tabular-nums` (`tabular-nums`) to prices, counters, timers, tables, and live metrics so digits align cleanly without horizontal jitter.
+- **Global i18n & RTL readiness:** Use logical properties (`ms-*`/`me-*`, `ps-*`/`pe-*`, `text-start`) where multi-locale or RTL languages are supported; format numbers, dates, and currencies via `Intl.NumberFormat` / `Intl.DateTimeFormat`; keep one consistent language per surface.
+
+---
+
+## 3. Complete UX State Matrix & Interactive Hardening
+
+Every async screen, data view, widget, and form must implement all seven states:
+1. **Loading:** Layout-matched skeleton or non-jumping spinner preserving container height (zero CLS).
+2. **Empty:** Clear explanation + actionable next-step CTA (never an empty white/black box).
+3. **Error:** Human-readable message + retry/recovery action (never raw HTTP codes, stack traces, or JSON dumps).
+4. **Silent-failure prevention:** Submitting an empty or invalid form MUST render visible field-level or banner validation feedback—never silently no-op.
+5. **Double-submit lock:** Disable or show pending state on submit buttons during async mutations; protect destructive actions with explicit confirmation.
+6. **Interactive & keyboard states:** Distinct `:hover`, `:focus-visible`, `:active`, and `:disabled` styles; modals and drawers trap focus, close on `Escape`, restore focus to the trigger, and release body scroll lock on unmount.
+7. **Not-found & crash recovery:** Custom `404` page and framework error boundary (`error.tsx`, React `ErrorBoundary`, Vue `onErrorCaptured`) with safe navigation home.
+
+---
+
+## 4. Accessibility (`WCAG 2.2 Level AA`)
+
+Map every accessibility finding to its WCAG 2.2 criterion:
+
+| WCAG 2.2 Criterion | Requirement & Verification Check |
+| :--- | :--- |
+| **`1.1.1` Non-text Content** | Meaningful `alt` on content images; `alt=""` on decorative media; fallback (`onError`/placeholder) so broken remote URLs never render shattered icons. |
+| **`1.3.1` Info & Relationships** | Semantic landmarks (`<header>`, `<nav>`, `<main>`, `<footer>`), single `<h1>` per route, sequential headings without skipped levels, explicit `<label htmlFor>` / `aria-describedby` / `aria-invalid` on form controls. |
+| **`1.4.3` Contrast (Minimum)** | Normal text `>= 4.5:1`; large text (`>= 24px` or `>= 18.66px` bold) `>= 3.0:1` across both light and dark themes. |
+| **`1.4.11` Non-text Contrast** | UI control boundaries (inputs, checkboxes, toggles, focus rings) and meaningful icons/chart elements `>= 3.0:1` against adjacent backgrounds. |
+| **`2.4.7` Focus Visible** | Every keyboard-focusable control renders a clear `:focus-visible` indicator; never apply `outline: none` without a visible replacement. |
+| **`2.4.11` Focus Not Obscured** | Sticky headers, bottom bars, banners, and FABs never completely cover focused controls or primary CTAs. |
+| **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`), counting enclosing `<label>` hit areas for checkboxes/radios. |
+| **`3.1.1` Language of Page** | Valid `<html lang="...">` matching primary page language; `lang` attribute on inline foreign-language passages where relevant. |
+| **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>`; `aria-label` on icon-only buttons; valid `aria-labelledby` targets (no dangling IDs); no duplicate `id` attributes; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
+
+---
+
+## 5. SSR/App-Router Hygiene, Core Web Vitals & SEO
+
+### Modern SSR / App-Router Hygiene
+- **Client boundary discipline:** Push `'use client'` (Next.js App Router) or client-hydration islands (Astro/Nuxt/SvelteKit) down to interactive leaves rather than making entire layouts client-only.
+- **Zero hydration mismatches:** Never read `new Date()`, `Math.random()`, `window`, `document`, `matchMedia`, or `localStorage` synchronously during initial SSR render without safe client mounting.
+- **Safe caching:** Verify personalized/authenticated responses set `Cache-Control: private, no-store` (or opt out of static ISR/CDN caching) so User A's HTML or RSC payload is never served to User B.
+
+### Core Web Vitals Budgets
+Verify via `npx prodseal dom-audit <url>` (buffered `PerformanceObserver` entries) or Chrome DevTools / Lighthouse traces:
+- **`LCP <= 2.5s`:** Preload or mark the hero media `fetchPriority="high"` (`priority` in `next/image`); never set `loading="lazy"` on above-the-fold LCP images; eliminate render-blocking `<head>` scripts and client waterfall fetches before initial paint.
+- **`CLS <= 0.1`:** Provide explicit `width`/`height` or CSS `aspect-ratio` (or properly sized positioned container for `fill` images) on every image, video, ad slot, and async embed; reserve height for dynamic banners.
+- **`INP <= 200ms`:** Avoid long synchronous main-thread tasks on click/input; code-split heavy charts, rich editors, and modals; virtualize lists exceeding ~200 rows.
+- **Asset budgets:** Flag unoptimized raster images `> 300 KB`; prefer WebP/AVIF, responsive `srcset`/`sizes`, and immutable cache headers (`Cache-Control: public, max-age=31536000, immutable`) on fingerprinted static assets.
+
+### Public Web SEO & Social Metadata
+- Unique `<title>` and `<meta name="description">` per route; canonical `<link rel="canonical">`.
+- Complete OpenGraph (`og:title`, `og:description`, `og:image`, `og:type`, `og:url`) and Twitter/X Card tags (`twitter:card`, `twitter:image`).
+- Valid `robots.txt`, XML `sitemap.xml`, favicon + Apple touch icon + web app manifest, and structured JSON-LD (`Organization`, `SoftwareApplication`, `Product`/`Offer`, `Article`, `BreadcrumbList`) validated against schema.org.

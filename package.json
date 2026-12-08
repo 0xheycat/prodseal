@@ -1,0 +1,67 @@
+{
+  "name": "prodseal",
+  "version": "1.0.0",
+  "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness scorer, headless DOM probe, and universal multi-agent hardening skill for 12+ AI coding agents.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "prodseal": "./bin/cli.mjs"
+  },
+  "files": [
+    "skills/",
+    "bin/",
+    "src/",
+    "dist/",
+    "assets/logo.svg",
+    "plugin.json",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build:adapters": "node scripts/build-adapters.mjs",
+    "verify:adapters": "node scripts/verify-adapters.mjs --check",
+    "test": "node --test",
+    "scan:self": "node bin/cli.mjs scan . --fail-on any"
+  },
+  "keywords": [
+    "prodseal",
+    "ai-agents",
+    "agent-skills",
+    "claude-code",
+    "chatgpt",
+    "cursor",
+    "github-copilot",
+    "codex",
+    "antigravity",
+    "gemini-cli",
+    "windsurf",
+    "cline",
+    "roo-code",
+    "opencode",
+    "mcp",
+    "code-audit",
+    "security-scanner",
+    "static-analysis",
+    "sarif",
+    "wcag",
+    "core-web-vitals",
+    "owasp",
+    "production-readiness",
+    "preflight",
+    "cli",
+    "devtools",
+    "zero-dependencies"
+  ],
+  "author": "0xheycat",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xheycat/prodseal.git"
+  },
+  "homepage": "https://github.com/0xheycat/prodseal#readme",
+  "bugs": {
+    "url": "https://github.com/0xheycat/prodseal/issues"
+  }
+}

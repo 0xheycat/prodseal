@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" role="img" aria-labelledby="prodseal-logo-title">
+  <title id="prodseal-logo-title">ProdSeal: the Chamfered Verification Seal</title>
+  <!-- 256x256 grid with a strict 32px (12.5%) quiet zone: every shape stays inside 32..224. -->
+  <!-- Obsidian chamfered badge (regular octagon, 56px 45-degree chamfers) with zinc hairline rim. -->
+  <path d="M88 32H168L224 88V168L168 224H88L32 168V88Z" fill="#09090B"/>
+  <path d="M88.6 33.5H167.4L222.5 88.6V167.4L167.4 222.5H88.6L33.5 167.4V88.6Z" stroke="#27272A" stroke-width="3"/>
+  <!-- Interlocking chamfered L-caliper jaws (primary + secondary). -->
+  <path d="M68 148V104L104 68H148" stroke="#FAFAFA" stroke-width="16" stroke-linejoin="miter" stroke-miterlimit="4"/>
+  <path d="M188 108V152L152 188H108" stroke="#A1A1AA" stroke-width="16" stroke-linejoin="miter" stroke-miterlimit="4"/>
+  <!-- 45-degree signal-emerald verification vector piercing the open caliper gap. -->
+  <path d="M98 128L120 150L170 100" stroke="#10B981" stroke-width="16" stroke-linecap="square" stroke-linejoin="miter" stroke-miterlimit="4"/>
+</svg>

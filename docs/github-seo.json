@@ -1,0 +1,148 @@
+{
+  "repository": "0xheycat/prodseal",
+  "name": "prodseal",
+  "description": "Zero-dependency codebase preflight scanner, DOM metrology probe, and universal AI agent skill for deterministic P0-P3 production hardening & SARIF CI receipts.",
+  "homepage": "https://github.com/0xheycat/prodseal#readme",
+  "license": "MIT",
+  "topics": [
+    "ai-agents",
+    "claude-code",
+    "chatgpt",
+    "cursor",
+    "github-copilot",
+    "codex",
+    "antigravity",
+    "gemini-cli",
+    "agent-skills",
+    "mcp",
+    "code-audit",
+    "security-scanner",
+    "static-analysis",
+    "sarif",
+    "wcag",
+    "core-web-vitals",
+    "owasp",
+    "production-readiness",
+    "cli",
+    "devtools"
+  ],
+  "npmKeywords": [
+    "prodseal",
+    "production-readiness",
+    "preflight",
+    "code-audit",
+    "security-scanner",
+    "static-analysis",
+    "sarif",
+    "ai-agents",
+    "agent-skills",
+    "claude-code",
+    "chatgpt",
+    "cursor",
+    "github-copilot",
+    "codex",
+    "antigravity",
+    "gemini-cli",
+    "windsurf",
+    "cline",
+    "roo-code",
+    "mcp",
+    "owasp",
+    "wcag",
+    "accessibility",
+    "core-web-vitals",
+    "dom-audit",
+    "zero-dependency",
+    "ci-cd",
+    "github-actions",
+    "devtools",
+    "cli"
+  ],
+  "socialPreview": {
+    "path": "assets/social-preview.png",
+    "width": 1280,
+    "height": 640,
+    "alt": "ProdSeal: zero-dependency codebase preflight and multi-agent production hardening with deterministic CI receipts"
+  },
+  "githubApiPayloads": {
+    "patchRepository": {
+      "endpoint": "PATCH /repos/0xheycat/prodseal",
+      "body": {
+        "description": "Zero-dependency codebase preflight scanner, DOM metrology probe, and universal AI agent skill for deterministic P0-P3 production hardening & SARIF CI receipts.",
+        "homepage": "https://github.com/0xheycat/prodseal#readme",
+        "has_issues": true,
+        "has_discussions": true,
+        "has_wiki": false
+      }
+    },
+    "replaceTopics": {
+      "endpoint": "PUT /repos/0xheycat/prodseal/topics",
+      "body": {
+        "names": [
+          "ai-agents",
+          "claude-code",
+          "chatgpt",
+          "cursor",
+          "github-copilot",
+          "codex",
+          "antigravity",
+          "gemini-cli",
+          "agent-skills",
+          "mcp",
+          "code-audit",
+          "security-scanner",
+          "static-analysis",
+          "sarif",
+          "wcag",
+          "core-web-vitals",
+          "owasp",
+          "production-readiness",
+          "cli",
+          "devtools"
+        ]
+      }
+    }
+  },
+  "discoveryChecklist": [
+    {
+      "channel": "GitHub Repository Metadata & Social Preview",
+      "target": "https://github.com/0xheycat/prodseal/settings",
+      "action": "Apply description, homepage, 20 topics from githubApiPayloads, and upload assets/social-preview.png (1280x640) as the repository Social Preview image."
+    },
+    {
+      "channel": "npm Registry",
+      "target": "https://www.npmjs.com/package/prodseal",
+      "action": "Publish prodseal@1.0.0 with provenance (npm publish --provenance --access public) after CI matrix passes on Linux, Windows, and macOS."
+    },
+    {
+      "channel": "skills.sh / Open Agent Skills Directory",
+      "target": "https://skills.sh",
+      "action": "Verify zero-config install via `npx skills add 0xheycat/prodseal` against skills/prodseal/SKILL.md and submit repository for indexing."
+    },
+    {
+      "channel": "Claude Code Plugin Marketplace",
+      "target": ".claude-plugin/marketplace.json",
+      "action": "Verify `/plugin marketplace add 0xheycat/prodseal` and `/plugin install prodseal` and submit to community Claude Code plugin directories."
+    },
+    {
+      "channel": "Google Antigravity Plugin Catalog",
+      "target": "plugin.json",
+      "action": "Verify root plugin.json strict schema and square assets/logo.svg (256x256, 12.5% quiet zone) for Antigravity plugin discovery."
+    },
+    {
+      "channel": "Gemini CLI Extensions",
+      "target": "gemini-extension.json",
+      "action": "Verify `gemini extensions install https://github.com/0xheycat/prodseal` loads skills/prodseal/SKILL.md cleanly without eager GEMINI.md turn bloat."
+    },
+    {
+      "channel": "GitHub Actions Marketplace",
+      "target": "action.yml",
+      "action": "Tag release v1.0.0 and v1 floating tag, attach dist/claude-skill.zip as a GitHub Release asset, and publish action.yml to GitHub Marketplace."
+    },
+    {
+      "channel": "Curated Awesome Lists",
+      "target": "awesome-claude-code, awesome-cursorrules, awesome-mcp-servers, awesome-ai-agents, awesome-devsecops",
+      "action": "Submit concise PRs highlighting zero runtime dependencies, 12+ agent compatibility, deterministic SARIF 2.1.0 output, and WCAG 2.2 AA DOM metrology."
+    }
+  ]
+}

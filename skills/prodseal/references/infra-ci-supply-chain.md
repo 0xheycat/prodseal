@@ -1,0 +1,60 @@
+# Domain Playbook: Infrastructure, CI/CD, Containers, IaC & Supply Chain
+
+Load this module whenever the repository contains `.github/workflows/*`, `Dockerfile*`, `docker-compose*`, Terraform (`*.tf`), Kubernetes/Helm manifests, GraphQL schemas/gateways, lockfiles, or production deployment/observability config.
+
+---
+
+## 1. GitHub Actions & CI/CD Supply-Chain Security (`OWASP A08:2021`)
+
+- **Third-party Action pinning (`CWE-829` — P1):** Pin third-party `uses:` references to **full 40-character commit SHAs** with a version comment (e.g. `uses: actions/checkout@<40-char-sha> # v4.2.2`) rather than mutable branch tags (`@main`, `@master`) or unpinned major tags on privileged workflows.
+- **Script injection via `${{ }}` interpolation (`CWE-78` — P0):** Never interpolate untrusted event context (`github.event.issue.title`, `github.event.issue.body`, `github.event.pull_request.title`, `github.event.pull_request.head.ref`, `github.event.comment.body`, `github.head_ref`) directly inside `run:` shell blocks. Bind them to an `env:` variable and quote `"$VAR"` in the shell command.
+- **Least-privilege `GITHUB_TOKEN` permissions:** Declare an explicit top-level `permissions: read-all` or `permissions: {}` (or `contents: read`) and grant write scopes (`security-events: write`, `packages: write`, `id-token: write`) only on the single job that requires them.
+- **`pull_request_target` isolation (`P0` if checking out PR head):** Never checkout and execute untrusted PR code inside a `pull_request_target` workflow that has access to repository secrets or write tokens.
+- **Secret exposure in CI:** Never echo secrets, pass secrets as CLI flags visible in process lists, or upload `.env` / debug dumps as workflow artifacts.
+
+---
+
+## 2. Containers & Dockerfile Hardening (`OWASP A05:2021`)
+
+- **Pinned base images:** Never deploy `FROM node:latest`, `FROM python:latest`, or floating unpinned tags in production Dockerfiles. Pin to a specific version and, for high-security services, an immutable digest (`FROM node:22.14-alpine@sha256:...`).
+- **Non-root execution (`CWE-250` — P1):** Switch to a dedicated unprivileged user (`USER node` or `adduser -D app && USER app`) before `ENTRYPOINT`/`CMD`. Avoid `USER root` in final runtime stages.
+- **Multi-stage builds & minimal surface:** Separate build/compile toolchains (`builder` stage) from the runtime stage (`distroless`, `alpine`, or slim base). Copy only compiled artifacts and production dependencies; include a thorough `.dockerignore` excluding `.git`, `.env*`, `node_modules`, tests, and local scratch files.
+- **No baked secrets:** Never put API keys, tokens, or private keys in `ENV`, `ARG` persisted into final layers, or `COPY . .`. Use BuildKit secret mounts (`--mount=type=secret,...`) during build and runtime secret injection on deploy.
+- **Runtime hardening:** Define `HEALTHCHECK` (or orchestrator readiness/liveness probes), set explicit memory/CPU limits in Compose/Kubernetes, drop unnecessary Linux capabilities (`cap_drop: [ALL]`), and use read-only root filesystems where feasible.
+
+---
+
+## 3. Terraform, IaC & Cloud Least-Privilege (`OWASP A05:2021`)
+
+- **Network exposure (`P0` if open management/DB ports):** Flag security groups / firewall rules allowing `0.0.0.0/0` or `::/0` ingress on SSH (`22`), RDP (`3389`), databases (`5432`, `3306`, `27017`, `6379`), or internal admin ports.
+- **Storage & encryption:** Require encryption at rest (`encrypted = true`, KMS keys) and TLS in transit on object buckets, block volumes, RDS/managed DBs, and queues. Block public bucket ACLs (`block_public_acls = true`, `restrict_public_buckets = true`) unless explicitly intended for public static assets.
+- **IAM least privilege:** Flag wildcard IAM statements (`"Action": "*"`, `"Resource": "*"`, `AdministratorAccess`) on application roles, Lambda execution roles, and CI deploy roles. Prefer OIDC workload identity federation over long-lived static cloud access keys.
+- **State & secret hygiene:** Store Terraform state in an encrypted, locked remote backend—never commit `*.tfstate`, `*.tfstate.backup`, or plaintext `*.tfvars` containing credentials. Mark secret variables `sensitive = true`.
+- **Kubernetes hygiene (when manifests/Helm exist):** Disallow `privileged: true`, `allowPrivilegeEscalation: true`, `hostNetwork: true`, and `runAsRoot`; set `resources.requests` and `resources.limits`; mount service account tokens only where needed (`automountServiceAccountToken: false`).
+
+---
+
+## 4. Lockfiles, Dependency & Build Provenance Integrity (`OWASP A06:2021`, `A08:2021`)
+
+- **Committed lockfiles & deterministic installs:** Every deployable app MUST commit its lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `Cargo.lock`, `go.sum`, `Gemfile.lock`) and install in CI/Docker with frozen flags (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `cargo build --locked`).
+- **Vulnerability & license gates:** Run ecosystem vulnerability scanners (`npm audit --omit=dev`, `pip-audit`, `govulncheck`, `cargo audit`, or OSV-Scanner) in CI; triage critical/high CVEs with upgrades or documented, time-boxed mitigations.
+- **Publish & artifact provenance:** For published packages (npm, PyPI, GitHub Releases, container registries), enable trusted publishing / OIDC provenance (`npm publish --provenance`, SLSA attestations, cosign) and verify strict package allowlists (`npm pack --dry-run`) so secrets and tests never ship.
+- **No unverified remote scripts:** Flag `curl ... | sh` / `wget ... | bash` in Dockerfiles, setup scripts, and CI steps without SHA-256 checksum verification.
+
+---
+
+## 5. GraphQL Gateway & API Edge Hardening
+
+Apply whenever a GraphQL server, BFF, or API gateway is present:
+- **Query depth & complexity limits (`CWE-400` — P1):** Enforce maximum query depth, alias/batching limits, and cost/complexity budgets so cyclic nested queries cannot trigger exponential CPU/DB DoS.
+- **Production introspection & playground:** Disable GraphQL introspection and interactive playgrounds (GraphiQL/Sandbox) on unauthenticated production endpoints unless intentionally public.
+- **Field-level authz & DataLoader batching:** Enforce authorization at resolver/field boundaries (not only root query level) and use per-request `DataLoader` instances (never shared across requests—prevents cross-user cache leaks).
+- **Request size & persisted operations:** Cap HTTP body size and consider persisted queries/allowlisted operations for first-party web/mobile clients.
+
+---
+
+## 6. Secrets Lifecycle, Rotation & Production Observability
+
+- **Secrets rotation & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; if any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
+- **Centralized observability:** Configure structured JSON logs (with PII/secret redaction filters), RED/USE metrics (rate, errors, duration, saturation), distributed trace correlation IDs, and error tracking (Sentry/OpenTelemetry) with source maps uploaded privately (never exposed publicly in production bundles unless intended).
+- **Actionable alerting & backup verification:** Verify database automated backups/PITR are enabled and restore-tested; ensure alerts fire on sustained 5xx spikes, queue lag, disk/connection saturation, and failed cron/billing jobs without noisy alert fatigue.

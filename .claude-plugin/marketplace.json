@@ -1,0 +1,15 @@
+{
+  "name": "prodseal",
+  "owner": {
+    "name": "0xheycat",
+    "url": "https://github.com/0xheycat"
+  },
+  "plugins": [
+    {
+      "name": "prodseal",
+      "source": "./",
+      "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness rubric, headless DOM probe, and multi-domain hardening skill.",
+      "version": "1.0.0"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "prodseal",
+  "displayName": "ProdSeal",
+  "version": "1.0.0",
+  "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness rubric, headless DOM probe, and multi-domain hardening skill.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Run a full ProdSeal production-readiness audit on this repository and deliver a P0-P3 remediation plan.",
+    "Scan this codebase for exposed secrets, CI gate bypasses, security sinks, and UI layout traps with a deterministic score.",
+    "Audit the running web app for horizontal overflow, WCAG 2.2 AA contrast, touch targets, and Core Web Vitals."
+  ],
+  "author": "0xheycat",
+  "homepage": "https://github.com/0xheycat/prodseal",
+  "repository": "https://github.com/0xheycat/prodseal"
+}

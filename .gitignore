@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
+*.log
+*.tgz
+.env
+.env.local
+.env.*.local
+.tmp/
+prodseal.sarif
+prodseal-results.sarif

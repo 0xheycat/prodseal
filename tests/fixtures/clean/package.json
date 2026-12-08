@@ -1,0 +1,8 @@
+{
+  "name": "fixture-clean-app",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "hono": "^4.0.0"
+  }
+}
