@@ -12,9 +12,73 @@ const PROBE_SCRIPT_PATH = path.join(PACKAGE_ROOT, "skills", "prodseal", "scripts
 const WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 export const VIEWPORT_PRESETS = {
-  mobile: { name: "mobile", width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
+  mobile: { name: "mobile", width: 375, height: 812, deviceScaleFactor: 2, mobile: true },
+  tablet: { name: "tablet", width: 768, height: 1024, deviceScaleFactor: 2, mobile: true },
+  laptop: { name: "laptop", width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
   desktop: { name: "desktop", width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
 };
+
+export function parseViewportSpecs(rawSpec = "both") {
+  const input = String(rawSpec ?? "").trim();
+  if (!input) {
+    throw new Error(
+      'Invalid --viewport "". Expected mobile, tablet, laptop, desktop, both, all, or comma-separated WxH (e.g. 375x812,1280x800).'
+    );
+  }
+  const tokens = input
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    throw new Error(`Invalid --viewport "${rawSpec}".`);
+  }
+
+  const out = [];
+  const seen = new Set();
+  const pushVp = (vp) => {
+    if (!seen.has(vp.name)) {
+      seen.add(vp.name);
+      out.push(vp);
+    }
+  };
+
+  for (const tok of tokens) {
+    if (tok === "both") {
+      pushVp(VIEWPORT_PRESETS.mobile);
+      pushVp(VIEWPORT_PRESETS.desktop);
+    } else if (tok === "all") {
+      pushVp(VIEWPORT_PRESETS.mobile);
+      pushVp(VIEWPORT_PRESETS.tablet);
+      pushVp(VIEWPORT_PRESETS.laptop);
+      pushVp(VIEWPORT_PRESETS.desktop);
+    } else if (Object.prototype.hasOwnProperty.call(VIEWPORT_PRESETS, tok)) {
+      pushVp(VIEWPORT_PRESETS[tok]);
+    } else {
+      const m = /^(\d{3,4})x(\d{3,4})$/.exec(tok);
+      if (!m) {
+        throw new Error(
+          `Invalid --viewport "${tok}". Expected mobile, tablet, laptop, desktop, both, all, or WxH (240..4096).`
+        );
+      }
+      const width = Number(m[1]);
+      const height = Number(m[2]);
+      if (width < 240 || width > 4096 || height < 240 || height > 4096) {
+        throw new Error(
+          `Invalid --viewport "${tok}". Custom WxH dimensions must be between 240 and 4096 pixels.`
+        );
+      }
+      const isMobile = width <= 768;
+      pushVp({
+        name: `${width}x${height}`,
+        width,
+        height,
+        deviceScaleFactor: isMobile ? 2 : 1,
+        mobile: isMobile,
+      });
+    }
+  }
+  return out;
+}
 
 function isExecutableFile(filePath) {
   if (!filePath) return false;
@@ -543,13 +607,7 @@ export async function runDomAudit(url, options = {}) {
   }
   const probeSource = fs.readFileSync(PROBE_SCRIPT_PATH, "utf8");
 
-  const selectedViewports =
-    viewportMode === "both"
-      ? [VIEWPORT_PRESETS.mobile, VIEWPORT_PRESETS.desktop]
-      : [VIEWPORT_PRESETS[viewportMode]];
-  if (selectedViewports.some((v) => !v)) {
-    throw new Error(`Invalid viewport "${viewportMode}". Expected mobile, desktop, or both.`);
-  }
+  const selectedViewports = parseViewportSpecs(viewportMode);
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "prodseal-cdp-"));
   let child = null;
@@ -652,16 +710,17 @@ function parseDomArgs(argv) {
       opts.help = true;
     } else if (arg === "--viewport" || arg === "-v") {
       const val = argv[i + 1];
-      if (!val || !["mobile", "desktop", "both"].includes(val)) {
-        throw new Error(`Invalid --viewport "${val || ""}". Expected mobile, desktop, or both.`);
+      if (!val || val.startsWith("-")) {
+        throw new Error(
+          'Missing value for --viewport. Expected mobile|tablet|laptop|desktop|both|all|WxH,...'
+        );
       }
+      parseViewportSpecs(val);
       opts.viewport = val;
       i += 1;
     } else if (arg.startsWith("--viewport=")) {
       const val = arg.slice("--viewport=".length);
-      if (!["mobile", "desktop", "both"].includes(val)) {
-        throw new Error(`Invalid --viewport "${val}". Expected mobile, desktop, or both.`);
-      }
+      parseViewportSpecs(val);
       opts.viewport = val;
     } else if (arg === "--format") {
       const val = argv[i + 1];
@@ -738,7 +797,7 @@ export async function runDomAuditCli(argv) {
         "Run the ProdSeal live DOM, WCAG 2.2 AA contrast, occlusion, touch-target, and CWV probe via headless Chrome/Edge CDP.",
         "",
         "Options:",
-        "  --viewport mobile|desktop|both   Viewport preset(s) to audit (default: both)",
+        "  --viewport <spec>                mobile|tablet|laptop|desktop|both|all|WxH,... (default: both)",
         "  --format text|json               Output format (default: text)",
         "  --timeout <ms>                   Navigation and probe timeout in ms (default: 30000)",
         "  --chrome-path <path>             Explicit Chrome/Edge/Chromium executable path",

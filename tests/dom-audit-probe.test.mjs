@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { VIEWPORT_PRESETS, parseViewportSpecs } from "../src/dom-runner.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -445,5 +446,74 @@ describe("dom-audit-probe.js: syntax, contrast, overflow, occlusion, touch, inpu
     assert.equal(result.seoMeta.ogTitle, "ProdSeal");
     assert.equal(result.seoMeta.twitterCard, "summary_large_image");
     assert.equal(result.seoMeta.hasJsonLd, true);
+  });
+});
+
+describe("dom-runner: viewport presets and custom WxH spec parsing", () => {
+  it("defines 375x812 mobile, 768x1024 tablet, 1280x800 laptop, and 1440x900 desktop presets", () => {
+    assert.deepEqual(VIEWPORT_PRESETS.mobile, {
+      name: "mobile",
+      width: 375,
+      height: 812,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    assert.deepEqual(VIEWPORT_PRESETS.tablet, {
+      name: "tablet",
+      width: 768,
+      height: 1024,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    assert.deepEqual(VIEWPORT_PRESETS.laptop, {
+      name: "laptop",
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    assert.deepEqual(VIEWPORT_PRESETS.desktop, {
+      name: "desktop",
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  });
+
+  it("parses both, all, comma-separated presets, and custom WxH viewports cleanly", () => {
+    assert.deepEqual(
+      parseViewportSpecs("both").map((v) => v.name),
+      ["mobile", "desktop"]
+    );
+    assert.deepEqual(
+      parseViewportSpecs("all").map((v) => v.name),
+      ["mobile", "tablet", "laptop", "desktop"]
+    );
+    assert.deepEqual(
+      parseViewportSpecs("mobile,laptop,desktop,mobile").map((v) => v.name),
+      ["mobile", "laptop", "desktop"]
+    );
+
+    const custom = parseViewportSpecs("375x812,1280x800");
+    assert.deepEqual(custom, [
+      { name: "375x812", width: 375, height: 812, deviceScaleFactor: 2, mobile: true },
+      { name: "1280x800", width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
+    ]);
+  });
+
+  it("rejects invalid viewport strings and out-of-range dimensions with exit code 2 on CLI", () => {
+    for (const bad of ["", "ultrawide", "100x800", "5000x900", "375xabc"]) {
+      assert.throws(() => parseViewportSpecs(bad), /Invalid --viewport/);
+    }
+
+    const cliPath = path.join(REPO_ROOT, "bin", "cli.mjs");
+    const badCli = spawnSync(
+      process.execPath,
+      [cliPath, "dom-audit", "https://example.com", "--viewport", "100x100"],
+      { encoding: "utf8" }
+    );
+    assert.equal(badCli.status, 2);
+    assert.match(badCli.stderr, /Invalid --viewport/);
   });
 });

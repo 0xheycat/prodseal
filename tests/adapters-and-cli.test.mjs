@@ -107,7 +107,7 @@ describe("CLI init, doctor, uninstall & --dry-run across all 12 targets", () => 
     assert.equal(runNode(CLI_PATH, ["--help"]).status, 0);
     const ver = runNode(CLI_PATH, ["--version"]);
     assert.equal(ver.status, 0);
-    assert.match(ver.stdout, /prodseal v1\.0\.0/);
+    assert.match(ver.stdout, /prodseal v1\.0\.1/);
     assert.equal(runNode(CLI_PATH, ["not-a-real-cmd"]).status, 2);
   });
 

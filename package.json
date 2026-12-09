@@ -1,6 +1,6 @@
 {
   "name": "prodseal",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness scorer, headless DOM probe, and universal multi-agent hardening skill for 12+ AI coding agents.",
   "type": "module",
   "engines": {

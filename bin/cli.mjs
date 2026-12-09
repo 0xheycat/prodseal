@@ -11,7 +11,7 @@ const PACKAGE_ROOT = path.resolve(__dirname, "..");
 function readPackageVersion() {
   const pkgPath = path.join(PACKAGE_ROOT, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-  return pkg.version || "1.0.0";
+  return pkg.version || "1.0.1";
 }
 
 function printHelp(version) {
@@ -25,7 +25,7 @@ function printHelp(version) {
       "Commands:",
       "  scan [dir]        Run deterministic preflight scan (secrets, gate bypasses, security sinks, slop, CSS traps)",
       "  score             Calculate deterministic 5-pillar production-readiness score and release verdict",
-      "  dom-audit <url>   Run live headless DOM, WCAG 2.2 AA contrast, occlusion, touch-target, and CWV probe",
+      "  dom-audit <url>   Run live headless DOM probe (--viewport mobile|tablet|laptop|desktop|both|all|WxH,...)",
       "  dom-probe <url>   Alias for dom-audit",
       "  init [dir]        Install ProdSeal skills, rule adapters, and optional marker blocks across 12 AI platforms",
       "  doctor [dir]      Verify installed ProdSeal skills, adapters, and marker blocks",
@@ -39,7 +39,7 @@ function printHelp(version) {
       "  npx prodseal scan .",
       "  npx prodseal scan . --format sarif --fail-on p0",
       "  npx prodseal init --target cursor,claude --with-instructions",
-      "  npx prodseal dom-audit https://example.com --viewport both --format json",
+      "  npx prodseal dom-audit https://example.com --viewport 375x812,1280x800 --format json",
       "",
     ].join("\n")
   );
