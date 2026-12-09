@@ -3,7 +3,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.svg">
-  <img alt="ProdSeal — Deterministic codebase preflight & universal multi-agent production hardening" src="./assets/banner-dark.svg" width="100%">
+  <img alt="ProdSeal: Deterministic codebase preflight & universal multi-agent production hardening" src="./assets/banner-dark.svg" width="100%">
 </picture>
 
 <br/>
@@ -17,11 +17,15 @@
 
 <br/>
 
-**Evidence-led production readiness scanner and universal AI agent hardening skill — combining zero-dependency deterministic preflight &amp; DOM metrology gates with surgical `P0 → P3` codebase remediation across Web, API, Database, AI/MCP, CLI, Mobile, and 3D stacks.**
+**Evidence-led production readiness scanner and universal AI agent hardening skill. Combines zero-dependency deterministic preflight and DOM metrology gates with surgical `P0 -> P3` codebase remediation across Web, API, Database, AI/MCP, CLI, Mobile, and 3D stacks.**
 
 <br/>
 
 [Quickstart](#60-second-quickstart) · [Works Everywhere](#works-everywhere) · [Live Demo](#terminal-receipt--audit-showcase) · [Architecture](#architecture) · [Deterministic vs AI](#deterministic-code-vs-ai-agent-reasoning) · [Playbooks](#domain-playbooks--standards-mapping) · [CI & SARIF](#github-actions-sarif--baseline-ratcheting) · [CLI Reference](#cli-reference)
+
+<br/><br/>
+
+<img src="./assets/demo.gif" alt="prodseal CLI scan and readiness score demo" width="840" />
 
 </div>
 
@@ -34,7 +38,7 @@ Linters catch syntax issues but miss broken server-side authorization, client-tr
 **ProdSeal separates deterministic proof from semantic reasoning:**
 
 1. **Zero-dependency deterministic engine (`node:*` built-ins only):** Fast static preflight, redaction-first secret scanning, anti-gaming gate checks, headless CDP DOM metrology (`320px → 1920px`), and a hard-capped 5-pillar readiness scorer that blocks release on any `P0` or red CI gate.
-2. **One canonical skill, 12+ AI agents:** A single source of truth (`skills/prodseal/`) compiles deterministically into native plugins, skills, workspace rules, ChatGPT/Claude project bundles, and a GitHub Action — zero drift, enforced in CI.
+2. **One canonical skill, 12+ AI agents:** A single source of truth (`skills/prodseal/`) compiles deterministically into native plugins, skills, workspace rules, ChatGPT/Claude project bundles, and a GitHub Action, with zero drift enforced in CI.
 3. **Receipts before "done":** Every finding carries a verified `path:line` citation, remediations execute in surgical waves (`Wave 1 → Wave 4`), and the Stop Hook re-runs preflight + native build/type/test gates before stamping `SHIP READY`.
 
 ---
@@ -78,7 +82,7 @@ ProdSeal compiles one canonical skill (`skills/prodseal/`) into native formats f
 | **OpenAI Codex CLI** | `.agents/skills/prodseal/SKILL.md`<br/>`~/.codex/skills/prodseal/SKILL.md` | `npx prodseal init --target codex`<br/>or `npx skills add 0xheycat/prodseal` |
 | **Cursor** | `.cursor/rules/prodseal.mdc` (`alwaysApply: false`)<br/>`.agents/skills/prodseal/SKILL.md` | `npx prodseal init --target cursor`<br/>Invoke via `@prodseal` or Agent-Requested mode |
 | **GitHub Copilot** | `.github/prompts/prodseal.prompt.md` (`agent: "agent"`)<br/>`.github/skills/prodseal/SKILL.md` | `npx prodseal init --target copilot`<br/>Run `/prodseal` in VS Code Agent Mode or Coding Agent |
-| **Gemini CLI** | Root `gemini-extension.json` + `skills/prodseal/`<br/>`.gemini/skills/prodseal/SKILL.md` | `gemini extensions install https://github.com/0xheycat/prodseal`<br/>*(no root `GEMINI.md` — zero eager turn bloat)* |
+| **Gemini CLI** | Root `gemini-extension.json` + `skills/prodseal/`<br/>`.gemini/skills/prodseal/SKILL.md` | `gemini extensions install https://github.com/0xheycat/prodseal`<br/>*(no root `GEMINI.md`: zero eager turn bloat)* |
 | **Windsurf (Cascade)** | `.windsurf/rules/prodseal.md` (`trigger: model_decision`)<br/>`.windsurf/skills/prodseal/SKILL.md` | `npx prodseal init --target windsurf`<br/>Invoke via `@prodseal` or model decision |
 | **Cline** | `.clinerules/prodseal.md` (modular, non-destructive)<br/>`.cline/skills/prodseal/SKILL.md` | `npx prodseal init --target cline` |
 | **Roo Code** | `.roo/rules/prodseal.md` (modular, non-destructive)<br/>`.roo/skills/prodseal/SKILL.md` | `npx prodseal init --target roo` |
@@ -140,7 +144,7 @@ Exit code: 1 (--fail-on p0 triggered)
 ### 2. Sample `P0 → P3` Evidence-Led Audit & 4-Wave Remediation
 
 <details open>
-<summary><strong>Expand full P0–P3 Audit Report &amp; Stop-Hook Verification Receipt (<code>61/100 BLOCKED</code> → <code>97/100 SHIP READY</code>)</strong></summary>
+<summary><strong>Expand full P0-P3 Audit Report &amp; Stop-Hook Verification Receipt (<code>61/100 BLOCKED</code> -> <code>97/100 SHIP READY</code>)</strong></summary>
 
 <br/>
 
@@ -163,7 +167,7 @@ Exit code: 1 (--fail-on p0 triggered)
 | **Wave 1** | Server-side price lookup, raw-body HMAC webhook verification, secret rotation, bounded `maxSteps: 8` + `AbortSignal.timeout(20_000)` | `npx prodseal scan . --fail-on p0` | `0 P0` (`exit 0`) |
 | **Wave 2** | Atomic Prisma `$transaction` + idempotency key, flex `min-w-0` fix, `44x44px` tap targets & `>= 4.5:1` contrast tokens | `npx prodseal dom-audit http://localhost:3000 --viewport both` | `0 overflow, 0 contrast fails` |
 | **Wave 3** | Shared Zod contract in `packages/contracts`, sanitized RFC 9457 error boundary | `npm run typecheck && npm test` | `142/142 passed` |
-| **Wave 4** | OG metadata polish, reduced-motion media guard, final Stop-Hook score check | `npx prodseal score --scan preflight.json --gates ci-gates.json` | **`97/100 — SHIP READY`** |
+| **Wave 4** | OG metadata polish, reduced-motion media guard, final Stop-Hook score check | `npx prodseal score --scan preflight.json --gates ci-gates.json` | **`97/100 (SHIP READY)`** |
 
 </details>
 
@@ -198,18 +202,18 @@ ProdSeal never asks an LLM to guess metrics that code can compute deterministica
 | **UI Overflow, Contrast & CWV** | Headless CDP DOM probe measures exact `getBoundingClientRect()` overflow (`320px → 1920px`), WCAG 2.2 AA luminance ratios, `<44px` touch targets, sticky CTA occlusion (`2.4.11`), LCP/CLS | Consolidates design tokens, repairs responsive flex/grid `min-w-0` hierarchies, and completes Loading/Empty/Error UI states |
 | **Security, Authz & Commerce** | Flags XSS sinks, shell exec, wildcard CORS, float currency columns, unpinned Actions, `:latest` Dockerfiles, public IaC flags | Audits IDOR & tenant ownership in routes/Server Actions, server-side price recalculation, raw-body HMAC webhooks, and atomic transactions |
 | **AI Agents, MCP & CLI** | Flags unbounded tool loops, stdout JSON pollution, missing CLI flags/exit codes, oversized binary assets | Reviews prompt-injection isolation, MCP schema bounds & auth, stream cancellation (`request.signal`), and WebGL/GPU disposal |
-| **Scoring & Release Verdict** | Deterministic `0–100` 5-pillar formula; any `P0` or red CI gate hard-caps verdict at `BLOCKED` (`<= 69`) and exits non-zero | Deduplicates `path:line` findings, sequences Waves 1–4, and enforces the Stop Hook ("No done while red") |
+| **Scoring & Release Verdict** | Deterministic `0-100` 5-pillar formula; any `P0` or red CI gate hard-caps verdict at `BLOCKED` (`<= 69`) and exits non-zero | Deduplicates `path:line` findings, sequences Waves 1-4, and enforces the Stop Hook ("No done while red") |
 
 ---
 
 ## Domain Playbooks & Standards Mapping
 
-Playbooks load **progressively** based on the stack archetypes detected during Phase 0 — keeping agent context windows lean and razor-focused.
+Playbooks load **progressively** based on the stack archetypes detected during Phase 0, keeping agent context windows small and relevant.
 
 | Playbook | Target Stacks | Mapped Industry Standards |
 | :--- | :--- | :--- |
 | **[`ui-ux-and-web.md`](./skills/prodseal/references/ui-ux-and-web.md)** | Next.js, React, Vue, Svelte, Astro, Tailwind v4, Design Systems, Marketing & SaaS Web | **WCAG 2.2 AA** (`1.4.3`, `1.4.11`, `2.4.7`, `2.4.11`, `2.5.8`, `3.1.1`, `4.1.2`), **Core Web Vitals** (`LCP`, `CLS`, `INP`), `320px → 1920px` responsive overflow, SEO/OG/JSON-LD |
-| **[`backend-data-commerce.md`](./skills/prodseal/references/backend-data-commerce.md)** | REST/tRPC/GraphQL APIs, Server Actions, PostgreSQL/Prisma/Drizzle/Firestore, Stripe/Adyen/PayPal/Paddle/Midtrans/Xendit | **OWASP Top 10:2021** (`A01`–`A10`), RBAC/IDOR tenant isolation, integer minor-unit/Decimal money math, idempotency, raw-body HMAC webhooks, RLS & N+1 indexing |
+| **[`backend-data-commerce.md`](./skills/prodseal/references/backend-data-commerce.md)** | REST/tRPC/GraphQL APIs, Server Actions, PostgreSQL/Prisma/Drizzle/Firestore, Stripe/Adyen/PayPal/Paddle/Midtrans/Xendit | **OWASP Top 10:2021** (`A01`-`A10`), RBAC/IDOR tenant isolation, integer minor-unit/Decimal money math, idempotency, raw-body HMAC webhooks, RLS & N+1 indexing |
 | **[`ai-agents-cli-native.md`](./skills/prodseal/references/ai-agents-cli-native.md)** | LLM Apps, Multi-Agent Systems, MCP Servers, Node/Go/Rust/Python CLIs, SDKs, Electron/Tauri, Mobile, R3F/WebGL | **OWASP LLM Top 10:2025**, bounded `maxSteps` & cost circuit breakers, prompt-injection isolation, MCP tool authorization, CLI POSIX/Windows ergonomics, GPU memory disposal |
 | **[`infra-ci-supply-chain.md`](./skills/prodseal/references/infra-ci-supply-chain.md)** | GitHub Actions, Dockerfiles, Terraform/IaC, Lockfiles, GraphQL Gateways, Observability | GitHub Actions SHA pinning & `${{ }}` injection prevention, non-root pinned container digests, least-privilege IaC, lockfile/provenance integrity, structured telemetry |
 
@@ -275,7 +279,7 @@ npx prodseal scan . --compare-baseline .prodseal-baseline.json --fail-on p0
 
 ### 3. Audited Inline Suppressions
 
-When a specific line is an intentional, reviewed exception, suppress only that exact rule with a mandatory rationale — ProdSeal records and surfaces every active suppression in the audit report so nothing hides silently:
+When a specific line is an intentional, reviewed exception, suppress only that exact rule with a mandatory rationale. ProdSeal records and surfaces every active suppression in the audit report so nothing hides silently:
 
 ```js
 // prodseal-ignore-next-line SINK-003 -- HTML is pre-sanitized by DOMPurify strict profile
@@ -290,7 +294,7 @@ container.innerHTML = sanitizedMarkup;
 | :--- | :--- | :--- |
 | `npx prodseal scan [dir]` | Run deterministic static preflight scan | `--format text\|json\|markdown\|sarif`, `--fail-on p0\|p1\|p2\|any\|<bucket>`, `--ignore <glob>`, `--no-limit`, `--save-baseline <file>`, `--compare-baseline <file>` |
 | `npx prodseal dom-audit <url>` | Run headless CDP DOM metrology probe (`alias: dom-probe`) | `--viewport mobile\|desktop\|both`, `--format text\|json` |
-| `npx prodseal score` | Compute deterministic 5-pillar `0–100` score & verdict | `--scan <scan.json>`, `--gates <gates.json>`, `--format text\|json\|markdown` |
+| `npx prodseal score` | Compute deterministic 5-pillar `0-100` score & verdict | `--scan <scan.json>`, `--gates <gates.json>`, `--format text\|json\|markdown` |
 | `npx prodseal init` | Auto-detect and install skill/adapters for active AI agents | `--target <list\|all>`, `--global`, `--rules-only`, `--with-instructions`, `--symlink`, `--dry-run`, `--yes` |
 | `npx prodseal doctor` | Verify installed skills, adapters, and runtime prerequisites | `--global` |
 | `npx prodseal uninstall` | Cleanly remove ProdSeal adapters and marker blocks | `--target <list\|all>`, `--global`, `--dry-run` |
@@ -302,4 +306,4 @@ container.innerHTML = sanitizedMarkup;
 - **Contributing:** Read [CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md). All contributions preserve zero runtime npm dependencies, single-source edits under `skills/prodseal/`, fixture-backed `node --test` coverage, and a clean `node bin/cli.mjs scan . --fail-on any` self-check.
 - **Security Policy:** See [SECURITY.md](./SECURITY.md) for private vulnerability reporting and our **Redaction-First Security Invariant** (any bug capable of emitting an unredacted secret snippet is treated as a `P0` vulnerability).
 - **Code of Conduct:** Governed by the [Contributor Covenant](./CODE_OF_CONDUCT.md).
-- **License:** Released under the [MIT License](./LICENSE) — Copyright © 2026 `0xheycat` and contributors.
+- **License:** Released under the [MIT License](./LICENSE), Copyright (c) 2026 `0xheycat` and contributors.
