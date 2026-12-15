@@ -50,6 +50,18 @@ import {
   stripHashCommentSource,
   stripJsLikeSource,
 } from "./rules-catalog.mjs";
+import {
+  EXTRA_MANIFEST_PARENTS,
+  analyzeNativeCodeLine,
+  analyzeXamlFile,
+  analyzeZodPartialDefaults,
+  createTestInventory,
+  detectDotNetManifests,
+  finalizeTestInventory,
+  isUnignoredUploadsDir,
+  recordTestFile,
+  scanPackageJsonScripts,
+} from "./domain-analyzers.mjs";
 
 export { compileIgnoreRules, isPathIgnored, redactLineSecrets };
 
@@ -65,9 +77,9 @@ function readScannerVersion() {
       if (pkg && typeof pkg.version === "string") return pkg.version;
     }
   } catch {
-    return "1.0.1";
+    return "1.1.0";
   }
-  return "1.0.1";
+  return "1.1.0";
 }
 
 function compareCodepoint(a, b) {
@@ -131,7 +143,7 @@ function isGhaWorkflowRel(rel) {
 
 function discoverManifestDirs(rootDir, ignoreRules) {
   const dirs = [rootDir];
-  for (const parent of ["apps", "packages", "services", "crates", "libs", "modules", "workers"]) {
+  for (const parent of ["apps", "packages", "services", "crates", "libs", "modules", "workers", ...EXTRA_MANIFEST_PARENTS]) {
     const parentAbs = path.join(rootDir, parent);
     if (!fs.existsSync(parentAbs) || isPathIgnored(parent, true, ignoreRules)) continue;
     let entries;
@@ -174,18 +186,21 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
 
     if (existsIn("package.json")) {
       let pkg = null;
+      let pkgRaw = "";
       try {
-        pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+        pkgRaw = fs.readFileSync(path.join(dir, "package.json"), "utf8");
+        pkg = JSON.parse(pkgRaw);
       } catch {
         recordFn("architecture_hygiene", { rule: "invalid-package-json", location: `${locFor("package.json")}:L1`, detail: "Failed to parse package.json" });
       }
       if (pkg) {
+        scanPackageJsonScripts(pkg, pkgRaw, locFor, recordFn);
         const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}), ...(pkg.peerDependencies || {}) });
         const hasDep = (re) => deps.some((d) => re.test(d));
         if (hasDep(/^(react|react-dom|next|vue|nuxt|svelte|@sveltejs\/|astro|solid-js|@angular\/core|tailwindcss)$/) || existsIn("index.html")) addTag("web-ui", "references/ui-ux-and-web.md", "Web/Frontend UI");
         if (hasDep(/^(three|@react-three\/fiber|@react-three\/drei|pixi\.js|phaser|babylonjs)$/)) addTag("3d-interactive", "references/ai-agents-cli-native.md", "3D / Canvas / WebGL");
         if (hasDep(/^(express|fastify|hono|koa|@nestjs\/core|@trpc\/server|prisma|@prisma\/client|drizzle-orm|pg|mysql2|mongoose|firebase-admin|@supabase\/supabase-js|@neondatabase\/serverless|graphql|@apollo\/server)$/)) addTag("backend-data", "references/backend-data-commerce.md", "Backend / API / Database / Serverless");
-        if (hasDep(/^(stripe|@adyen\/|@paypal\/|@paddle\/|razorpay|midtrans-client|xendit-node|@lemonsqueezy\/|shopify)/)) addTag("commerce-payments", "references/backend-data-commerce.md", "Commerce / Payments");
+        if (hasDep(/^(stripe|@adyen\/|@paypal\/|@paddle\/|razorpay|midtrans-client|xendit-node|@lemonsqueezy\/|shopify|braintree|square|paystack|flutterwave|checkout)/)) addTag("commerce-payments", "references/backend-data-commerce.md", "Commerce / Payments");
         if (hasDep(/^(openai|@anthropic-ai\/sdk|@google\/genai|@google\/generative-ai|ai|@ai-sdk\/|langchain|@langchain\/|@modelcontextprotocol\/sdk|mastra|agents)$/)) addTag("ai-agent-mcp", "references/ai-agents-cli-native.md", "AI Agent / LLM / MCP");
         if (pkg.bin || hasDep(/^(commander|cac|yargs|citty|oclif|inquirer|@clack\/prompts)$/)) addTag("cli-sdk", "references/ai-agents-cli-native.md", "CLI / SDK");
         if (hasDep(/^(electron|@tauri-apps\/api|react-native|expo|@capacitor\/core)$/)) {
@@ -209,6 +224,7 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
     if (anyExists(["pom.xml", "build.gradle", "build.gradle.kts"])) addTag("backend-data", "references/backend-data-commerce.md", "Java / Kotlin");
     if (existsIn("Gemfile")) addTag("backend-data", "references/backend-data-commerce.md", "Ruby");
     if (existsIn("composer.json")) addTag("backend-data", "references/backend-data-commerce.md", "PHP");
+    detectDotNetManifests(dir, relPrefix, addTag, workspaces);
     if (anyExists([".github/workflows", "Dockerfile", "docker-compose.yml", "docker-compose.yaml", "action.yml", "action.yaml", "terraform", "main.tf"])) {
       addTag("infra-ci-supply-chain", "references/infra-ci-supply-chain.md", "Infrastructure / CI / Supply Chain");
     }
@@ -280,6 +296,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
   const counts = { totalFilesScanned: 0, totalFindings: 0, ...Object.fromEntries(BUCKETS.map((b) => [b, 0])) };
   const severityCounts = Object.fromEntries(SEVERITIES.map((s) => [s, 0]));
   const suppressions = [];
+  const testInventory = createTestInventory();
 
   function record(bucket, item, supCtx = null) {
     if (supCtx && matchesSuppression(supCtx.directive, item.rule)) {
@@ -562,6 +579,8 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     }
 
     if (isDockerfile && !testOrCfg) scanDockerfile(rawLines, relPosix);
+    if (ext === ".xaml" && !testOrCfg) analyzeXamlFile(rawLines, relPosix, parseSuppressionLine, record);
+    if (!testOrCfg && /\.[cm]?[jt]sx?$/.test(ext)) analyzeZodPartialDefaults(content, stripped.codeLines, rawLines, relPosix, parseSuppressionLine, record);
 
     let inReducedMotion = false;
     let reducedDepth = 0;
@@ -576,7 +595,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
       const supCtx = prevDir ? { directive: prevDir, directiveLine: idx } : null;
 
       // STEP A: Pre-bucket secret redaction FIRST (CRITICAL P0 INVARIANT)
-      const secretRes = redactLineSecrets(rawLine, { isEnvTemplate: false });
+      const secretRes = redactLineSecrets(rawLine, { isEnvTemplate: false, isTestFile: testOrCfg });
       const safeSnippet = secretRes.redactedLine.trim().slice(0, 110);
       for (const ruleId of secretRes.matchedRules) {
         record("secrets_and_env", {
@@ -654,6 +673,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
         if (ext === ".go" && /\bhttp\.(?:Get|Post|PostForm|Head)\s*\(/.test(codeLine)) {
           record("architecture_hygiene", { rule: "go-default-http-no-timeout", location: loc, detail: "Default Go http client call lacks request timeout" }, supCtx);
         }
+        analyzeNativeCodeLine(ext, codeLine, noRegexLine, loc, supCtx, testOrCfg, record);
       }
 
       // STEP F: Placeholders & Slop (strictly using redacted snippets)
@@ -740,6 +760,9 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
 
       if (entry.isDirectory()) {
         if (!DEFAULT_IGNORE_DIRS.has(entry.name) && !isPathIgnored(relPosix, true, dirWalkRules)) {
+          if (isUnignoredUploadsDir(fullPath, relPosix, dirGitRules, isPathIgnored)) {
+            record("secrets_and_env", { rule: "uploads-dir-not-gitignored", location: relPosix, detail: `Runtime uploads directory "${relPosix}" is not excluded by .gitignore` });
+          }
           walk(fullPath, dirWalkRules, dirGitRules);
         }
         continue;
@@ -766,6 +789,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
         scanFile(fullPath, relPosix, dirGitRules);
         continue;
       }
+      recordTestFile(testInventory, relPosix, stackInfo.workspaces);
       if (!isPathIgnored(relPosix, false, dirWalkRules)) {
         scanFile(fullPath, relPosix, dirGitRules);
       }
@@ -808,6 +832,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     archetypes: stackInfo.archetypes,
     workspaces: stackInfo.workspaces,
     recommendedPlaybooks: stackInfo.recommendedPlaybooks,
+    testInventory: finalizeTestInventory(testInventory),
     counts,
     severityCounts,
     suppressions,
@@ -983,6 +1008,7 @@ export function formatReport(report, format = "text", options = {}) {
       `- **Total findings:** ${report.counts.totalFindings} (P0: ${report.severityCounts.P0}, P1: ${report.severityCounts.P1}, P2: ${report.severityCounts.P2}, P3: ${report.severityCounts.P3})`,
       `- **Detected stacks:** ${report.detectedStacks.join(", ")}`,
       `- **Recommended playbooks:** ${report.recommendedPlaybooks.length ? report.recommendedPlaybooks.join(", ") : "(Core phases only)"}`,
+      ...(report.testInventory?.totalTestFiles ? [`- **Test files discovered:** ${report.testInventory.totalTestFiles} (${Object.entries(report.testInventory.byPattern).map(([k, v]) => `${k}: ${v}`).join(", ")})`] : []),
       `- **Audited suppressions:** ${(report.suppressions || []).length}`,
       "",
       "| Bucket | Findings |",
@@ -1015,6 +1041,7 @@ export function formatReport(report, format = "text", options = {}) {
     `Detected Stacks: ${report.detectedStacks.join(", ")}`,
     `Archetypes: ${report.archetypes.length ? report.archetypes.join(", ") : "(none)"}`,
     `Recommended Playbooks: ${report.recommendedPlaybooks.length ? report.recommendedPlaybooks.join(", ") : "(Core phases only)"}`,
+    ...(report.testInventory?.totalTestFiles ? [`Test Files Discovered: ${report.testInventory.totalTestFiles} (${Object.entries(report.testInventory.byPattern).map(([k, v]) => `${k}: ${v}`).join(", ")})`] : []),
     `Severity Summary: P0=${report.severityCounts.P0} P1=${report.severityCounts.P1} P2=${report.severityCounts.P2} P3=${report.severityCounts.P3} (Total=${report.counts.totalFindings})`,
     "",
     "--- Bucket Counts ---",

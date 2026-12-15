@@ -11,7 +11,7 @@ const PACKAGE_ROOT = path.resolve(__dirname, "..");
 function readPackageVersion() {
   const pkgPath = path.join(PACKAGE_ROOT, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-  return pkg.version || "1.0.1";
+  return pkg.version || "1.1.0";
 }
 
 function printHelp(version) {

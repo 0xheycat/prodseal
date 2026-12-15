@@ -81,6 +81,8 @@ Subagents stay **read-only**; only the lead edits files.
    | GitHub Actions, Dockerfiles, Terraform/IaC, Kubernetes, lockfiles, GraphQL gateways, secrets/observability | [references/infra-ci-supply-chain.md](./references/infra-ci-supply-chain.md) |
 
 3. **Native toolchain receipts** (use the repo's own scripts first; record exit codes and counts):
+   - **Full monorepo test discovery:** compare the executed test count against `testInventory.totalTestFiles` from `preflight-scan.mjs`. Never trust `package.json` default globs that silently skip `*.test.mjs`, `*.test.ts`, or sub-package `*.csproj` tests; run 100% of discovered suites and triage regressions vs refactored contract-test drift in the same wave.
+   - **Read-only lint gate:** verify `lint` scripts never pass `--fix` or `--write` (keep auto-fixing in `lint:fix`).
 
    | Ecosystem | Lint / Format | Typecheck / Build | Tests | Dependency audit |
    | :--- | :--- | :--- | :--- | :--- |
@@ -97,8 +99,8 @@ Subagents stay **read-only**; only the lead edits files.
 
 **Phase 1 — Architecture, Duplication, Dead Code & Dependencies (all projects)**
 - Duplicated validators, API clients, formatters (currency/date/slug), DTOs/types, config blocks; near-identical UI components or CLI handlers.
-- Dead code and orphans: unused exports/files/routes/commands/dependencies (`npx knip` for JS/TS, `vulture` for Python), stale `*.bak` / `*-old.*` / `Copy of *`, unused media.
-- Boundaries: circular imports, god files (> 500–800 LOC mixing data, domain, presentation), swallowed errors without typed recovery or logging.
+- Dead code and orphans: unused exports/files/routes/commands/dependencies (`npx knip` for JS/TS, `vulture` for Python), stale `*.bak` / `*-old.*` / `Copy of *`, unused media, and duplicate settings cards controlling the same field (enforce 1:1 canonical setting controls).
+- Boundaries: circular imports, god files (> 500–800 LOC mixing data, domain, presentation), swallowed errors without typed recovery or logging, and unignored runtime `uploads/` directories.
 
 **Phase 2 — Developer Copy, Placeholders & AI Slop (all projects)**
 Verify every scanner hit and every user-facing string (UI, CLI stdout/stderr, API errors, metadata, docs):
@@ -106,9 +108,10 @@ Verify every scanner hit and every user-facing string (UI, CLI stdout/stderr, AP
 - Debug and environment leaks: stray debug logging, `debugger`, `alert(`, `print()`/`pdb`, `dbg!()`, hardcoded dev hosts/ports, `example.com`, dummy phone numbers (`+1-555-01xx`, `123-456-7890`, `0000000000`).
 - Raw technical leaks: `[object Object]`, `undefined`/`NaN` in UI, raw stack/ORM/HTTP errors, internal field names as labels, third-party provider names leaking into white-labeled errors.
 - Locale consistency: one language per surface (no accidental mid-sentence language mixing), locale-aware number/date/currency formatting, `lang` attributes that match content. Strip commented-out code and AI narration comments.
+- Brand & license provenance: audit `package.json`, `.csproj`, `AppxManifest.xml`, and `/docs` legal/about pages for leftover upstream template names or conflicting `license` fields.
 
 **Phase 3 — Security, Secrets, Reliability & Observability (all projects)**
-- Secrets: zero secrets in source, history, or client-exposed env prefixes (`NEXT_PUBLIC_*`, `VITE_*`, `EXPO_PUBLIC_*`, `PUBLIC_*`, `REACT_APP_*`); `.env*` gitignored; `.env.example` holds placeholders only. A leaked live key is P0 and needs rotation, not just deletion.
+- Secrets: zero secrets in source, history, or client-exposed env prefixes (`NEXT_PUBLIC_*`, `VITE_*`, `EXPO_PUBLIC_*`, `PUBLIC_*`, `REACT_APP_*`); `.env*` gitignored; `.env.example` holds placeholders only. A leaked live key is P0 and needs rotation, not just deletion. Triage scanner hits to separate PEM validator regexes and synthetic test placeholders from real credentials.
 - Trust boundaries: authz and schema validation server-side; audit shell exec, path traversal, SSRF, HTML injection sinks, permissive CORS.
 - Resilience: explicit timeouts, bounded retries with backoff, cancellation, graceful shutdown; idempotency on destructive/financial mutations.
 
@@ -131,9 +134,9 @@ Never stop at static reading when the target can run.
    npx prodseal dom-audit http://127.0.0.1:<port> --viewport both --format json
    ```
    Or inject [scripts/dom-audit-probe.js](./scripts/dom-audit-probe.js) via your browser tool / DevTools MCP. It reports root overflow culprits, WCAG contrast (`1.4.3`/`1.4.11`), sticky occlusion (`2.4.11`), touch targets (`2.5.8`), `< 16px` mobile inputs, broken images, missing dimensions, landmarks/labels, LCP/CLS, and SEO/OG tags.
-3. Exercise core flows, the 404 route, and empty/invalid form submissions: visible validation, double-submit lock, zero console errors, zero failed 4xx/5xx requests.
+3. Exercise core flows, every active theme, open modals/drawers, the 404 route, and empty/invalid form submissions: visible validation, double-submit lock, zero console errors, zero failed 4xx/5xx requests (use committed HTTP-200 status manifests for optional vendor assets instead of `HEAD` probing missing files).
 
-**API / MCP server:** health check, unauthenticated rejection (`401/403`), malformed payload (`400/422`), happy path, rate-limit response.
+**API / MCP server:** boot the compiled production server (`node dist/main.js` / healthcheck) to verify DI module wiring and schema initialization, then verify health check, unauthenticated rejection (`401/403`), malformed payload (`400/422`), happy path, and rate-limit response.
 **CLI / SDK:** `--help`, `--version`, invalid arg exits non-zero, dry-run, stdout (data) vs stderr (logs) separation, `npm pack --dry-run` contents.
 **AI / agent:** run evals or mocked tool-loop smoke tests proving bounded termination and schema-valid output.
 

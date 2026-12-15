@@ -75,6 +75,8 @@ Subagents stay **read-only**; only the lead edits files.
    | GitHub Actions, Dockerfiles, Terraform/IaC, Kubernetes, lockfiles, GraphQL gateways, secrets/observability | [references/infra-ci-supply-chain.md](./references/infra-ci-supply-chain.md) |
 
 3. **Native toolchain receipts** (use the repo's own scripts first; record exit codes and counts):
+   - **Full monorepo test discovery:** compare the executed test count against `testInventory.totalTestFiles` from `preflight-scan.mjs`. Never trust `package.json` default globs that silently skip `*.test.mjs`, `*.test.ts`, or sub-package `*.csproj` tests; run 100% of discovered suites and triage regressions vs refactored contract-test drift in the same wave.
+   - **Read-only lint gate:** verify `lint` scripts never pass `--fix` or `--write` (keep auto-fixing in `lint:fix`).
 
    | Ecosystem | Lint / Format | Typecheck / Build | Tests | Dependency audit |
    | :--- | :--- | :--- | :--- | :--- |
@@ -91,8 +93,8 @@ Subagents stay **read-only**; only the lead edits files.
 
 **Phase 1 — Architecture, Duplication, Dead Code & Dependencies (all projects)**
 - Duplicated validators, API clients, formatters (currency/date/slug), DTOs/types, config blocks; near-identical UI components or CLI handlers.
-- Dead code and orphans: unused exports/files/routes/commands/dependencies (`npx knip` for JS/TS, `vulture` for Python), stale `*.bak` / `*-old.*` / `Copy of *`, unused media.
-- Boundaries: circular imports, god files (> 500–800 LOC mixing data, domain, presentation), swallowed errors without typed recovery or logging.
+- Dead code and orphans: unused exports/files/routes/commands/dependencies (`npx knip` for JS/TS, `vulture` for Python), stale `*.bak` / `*-old.*` / `Copy of *`, unused media, and duplicate settings cards controlling the same field (enforce 1:1 canonical setting controls).
+- Boundaries: circular imports, god files (> 500–800 LOC mixing data, domain, presentation), swallowed errors without typed recovery or logging, and unignored runtime `uploads/` directories.
 
 **Phase 2 — Developer Copy, Placeholders & AI Slop (all projects)**
 Verify every scanner hit and every user-facing string (UI, CLI stdout/stderr, API errors, metadata, docs):
@@ -100,9 +102,10 @@ Verify every scanner hit and every user-facing string (UI, CLI stdout/stderr, AP
 - Debug and environment leaks: stray debug logging, `debugger`, `alert(`, `print()`/`pdb`, `dbg!()`, hardcoded dev hosts/ports, `example.com`, dummy phone numbers (`+1-555-01xx`, `123-456-7890`, `0000000000`).
 - Raw technical leaks: `[object Object]`, `undefined`/`NaN` in UI, raw stack/ORM/HTTP errors, internal field names as labels, third-party provider names leaking into white-labeled errors.
 - Locale consistency: one language per surface (no accidental mid-sentence language mixing), locale-aware number/date/currency formatting, `lang` attributes that match content. Strip commented-out code and AI narration comments.
+- Brand & license provenance: audit `package.json`, `.csproj`, `AppxManifest.xml`, and `/docs` legal/about pages for leftover upstream template names or conflicting `license` fields.
 
 **Phase 3 — Security, Secrets, Reliability & Observability (all projects)**
-- Secrets: zero secrets in source, history, or client-exposed env prefixes (`NEXT_PUBLIC_*`, `VITE_*`, `EXPO_PUBLIC_*`, `PUBLIC_*`, `REACT_APP_*`); `.env*` gitignored; `.env.example` holds placeholders only. A leaked live key is P0 and needs rotation, not just deletion.
+- Secrets: zero secrets in source, history, or client-exposed env prefixes (`NEXT_PUBLIC_*`, `VITE_*`, `EXPO_PUBLIC_*`, `PUBLIC_*`, `REACT_APP_*`); `.env*` gitignored; `.env.example` holds placeholders only. A leaked live key is P0 and needs rotation, not just deletion. Triage scanner hits to separate PEM validator regexes and synthetic test placeholders from real credentials.
 - Trust boundaries: authz and schema validation server-side; audit shell exec, path traversal, SSRF, HTML injection sinks, permissive CORS.
 - Resilience: explicit timeouts, bounded retries with backoff, cancellation, graceful shutdown; idempotency on destructive/financial mutations.
 
@@ -125,9 +128,9 @@ Never stop at static reading when the target can run.
    npx prodseal dom-audit http://127.0.0.1:<port> --viewport both --format json
    ```
    Or inject [scripts/dom-audit-probe.js](./scripts/dom-audit-probe.js) via your browser tool / DevTools MCP. It reports root overflow culprits, WCAG contrast (`1.4.3`/`1.4.11`), sticky occlusion (`2.4.11`), touch targets (`2.5.8`), `< 16px` mobile inputs, broken images, missing dimensions, landmarks/labels, LCP/CLS, and SEO/OG tags.
-3. Exercise core flows, the 404 route, and empty/invalid form submissions: visible validation, double-submit lock, zero console errors, zero failed 4xx/5xx requests.
+3. Exercise core flows, every active theme, open modals/drawers, the 404 route, and empty/invalid form submissions: visible validation, double-submit lock, zero console errors, zero failed 4xx/5xx requests (use committed HTTP-200 status manifests for optional vendor assets instead of `HEAD` probing missing files).
 
-**API / MCP server:** health check, unauthenticated rejection (`401/403`), malformed payload (`400/422`), happy path, rate-limit response.
+**API / MCP server:** boot the compiled production server (`node dist/main.js` / healthcheck) to verify DI module wiring and schema initialization, then verify health check, unauthenticated rejection (`401/403`), malformed payload (`400/422`), happy path, and rate-limit response.
 **CLI / SDK:** `--help`, `--version`, invalid arg exits non-zero, dry-run, stdout (data) vs stderr (logs) separation, `npm pack --dry-run` contents.
 **AI / agent:** run evals or mocked tool-loop smoke tests proving bounded termination and schema-valid output.
 
@@ -250,6 +253,11 @@ Map findings to **OWASP LLM Top 10:2025** criteria:
 - **Electron (`P0` if misconfigured):** Enforce `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, and `webSecurity: true` on every `BrowserWindow` / `WebView`. Expose only minimal, validated channels through `contextBridge` in preload scripts—never pass raw `ipcRenderer` to the renderer. Validate `shell.openExternal` URLs strictly (`https:`/`mailto:` allowlist—never arbitrary `file:`, `javascript:`, or OS protocol handlers). Lock down `setWindowOpenHandler` and `will-navigate`.
 - **Tauri:** Enforce least-privilege capabilities and filesystem/HTTP scopes in `tauri.conf.json` and `capabilities/*.json`; validate IPC command arguments in Rust with strict types and path canonicalization.
 
+### .NET Desktop (WPF / WinUI / WinForms) & Native Packaging Hardening
+- **Environment & IPC Security (`P0` if bypassed):** Never default production builds to `StagingOrigin`; fail closed on non-2xx responses from authenticated loopback maintenance IPC (`x-*-secret` headers); require signed revocation responses and DPAPI/Keychain-bound tamper-resistant offline grace state rather than single deletable cache files; ensure child backends cannot be launched directly to bypass launcher license gates.
+- **Safe Installers & Uninstallers:** Destructive checkboxes (`RemoveLocalData`, wipe DB) MUST default to `IsChecked="False"` with explicit opt-in; scope uninstaller cleanup strictly to app-owned directories (never user Desktop/Documents) and surface retry/file-lock recovery actions; keep OS/disk preflight floors accurate.
+- **Native UI Parity:** Replace raw `MessageBox.Show()` popups with themed non-blocking dialogs; avoid sub-10pt `FontSize` values (`>= 12px`) and duplicate `Themes/*.xaml` resource dictionaries.
+
 ### Mobile Lifecycle, Main Thread & Store Readiness
 - **Network & transport security:** Disallow cleartext traffic in release builds (Android `android:usesCleartextTraffic="false"` + Network Security Config; iOS disallow global `NSAllowsArbitraryLoads` in `Info.plist`). Store tokens in Keychain / Android Keystore (never plain `AsyncStorage` / `SharedPreferences`).
 - **Main-thread & battery hygiene:** Never run synchronous disk I/O, large JSON parsing, image decoding, or crypto on the UI thread. Unregister sensors, location listeners, timers, BLE/WebSocket connections, and animation loops on background/unmount.
@@ -276,6 +284,8 @@ Every major check below maps to **OWASP Top 10:2021** and CWE identifiers so fin
 - **Deterministic Boundary Validation (`OWASP A03:2021` / `CWE-20`):**
   - Validate request body, query params, headers, cookies, and path params with a strict schema (`Zod`, `Valibot`, `TypeBox`, `Pydantic`, Go struct validator, Bean Validation) before executing domain logic.
   - Explicitly allowlist writable fields on `PATCH`/`PUT` updates to prevent mass-assignment privilege escalation (e.g. client injecting `role: "admin"`, `isVerified: true`, `balance: 999999`).
+  - **Zod v4 `.partial()` & `.refine()` trap:** In Zod v4, calling `.partial()` on a schema with `.default(...)` still injects defaults on omitted fields during `PATCH` (wiping arrays/rates to `[]`/`0`), and `.partial()` on `.refine()` throws at module load. Define explicit partial update schemas without `.default()` and assert `{}` parses to `{}` in contract tests.
+  - **Atomic `PATCH` & retry endpoints:** Never simulate edits or retries via `DELETE` followed by `POST` or swallowed `404`s; expose dedicated atomic `PATCH` / retry routes.
 - **Injection & Sink Hardening (`OWASP A03:2021` / `CWE-89`, `CWE-78`, `CWE-79`):**
   - Parameterize 100% of SQL, NoSQL, LDAP, and ORM raw queries—flag string concatenation or template literals inside SQL (`db.execute(\`... \${id}\`)`).
   - Avoid shell interpolation (`child_process.exec`, `subprocess(..., shell=True)`, `os.system`); use argument arrays (`execFile`/`spawn` with `shell: false`) and strict allowlists.
@@ -304,6 +314,7 @@ Every major check below maps to **OWASP Top 10:2021** and CWE identifiers so fin
   - Wrap multi-step state transitions in atomic transactions (`BEGIN ... COMMIT` / `db.transaction`) with explicit isolation where contention exists.
 - **File Uploads (`OWASP A04:2021` / `CWE-434`):**
   - Validate file content via magic bytes/MIME inspection (never file extension or `Content-Type` header alone), enforce max byte size, generate random server-side storage keys (prevent path traversal/overwrites), and serve untrusted user uploads from an isolated asset domain or with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+  - Ensure all runtime upload directories (`uploads/`) are excluded in `.gitignore` and never committed to source control.
 
 ---
 
@@ -313,6 +324,7 @@ Apply whenever the project handles prices, carts, discounts, subscriptions, cred
 
 - **Zero Client-Trusted Pricing (`OWASP A04:2021` — P0 if violated):**
   - Never accept unit price, subtotal, discount amount, tax, shipping fee, currency, or credit cost from client request payloads. Recompute every total server-side from authoritative database catalog, tax, and promo records at checkout creation time.
+  - **4-Layer Pricing & 100% Voucher Parity:** For promos, taxes, service charges, delivery fees, and 100% zero-total vouchers/coupons, trace all 4 layers in lockstep: Schema/DTO -> Server Pricing Engine -> Client Cart/Checkout Preview -> Receipts/Exports.
 - **Exact Money Math (P0/P1 if floating-point):**
   - Never use IEEE-754 floating-point math (`0.1 + 0.2`) or SQL `FLOAT`/`DOUBLE`/`REAL` columns for currency, balances, ledger entries, or taxes.
   - Store and compute monetary values in **integer minor units** (e.g. cents, pence, sen, or zero-decimal minor units for JPY/KRW/IDR using safe integers or `BigInt`, paired with ISO-4217 currency code) OR exact fixed-point **`Decimal`** (`NUMERIC(18,4)` / `DECIMAL` in SQL; `decimal.js`, Python `decimal.Decimal`, Go `shopspring/decimal`, Java `BigDecimal`).
@@ -331,7 +343,7 @@ Apply whenever the project handles prices, carts, discounts, subscriptions, cred
 
 - **Outbound I/O Resilience:** Every HTTP, database, queue, and RPC call must define explicit connect/request timeouts, bounded retries with exponential backoff + jitter (only on idempotent/transient `429`/`5xx` errors), and circuit breakers for degraded upstreams.
 - **Structured Logging & Redaction (`CWE-532`):** Emit structured JSON logs with request correlation IDs, status codes, and latency. Strip passwords, session cookies, `Authorization` headers, API keys, PAN/CVV payment fields, and raw PII before logs leave the process.
-- **Health & Graceful Shutdown:** Expose lightweight `/healthz` (liveness) and `/readyz` (upstream dependency check) endpoints without leaking internal hostnames/credentials. Handle `SIGTERM`/`SIGINT` by stopping new accepts, draining in-flight requests, flushing telemetry, and closing DB/queue pools cleanly.
+- **Health, Compiled Boot & Graceful Shutdown:** Expose lightweight `/healthz` (liveness) and `/readyz` (upstream dependency check) endpoints without leaking internal hostnames/credentials. Add a compiled-artifact boot smoke check (`node dist/main.js` / NestJS DI container init) because `tsc` and mocked unit tests miss missing DI module imports and runtime schema-load crashes. Handle `SIGTERM`/`SIGINT` by stopping new accepts, draining in-flight requests, flushing telemetry, and closing DB/queue pools cleanly.
 
 ---
 
@@ -376,6 +388,8 @@ Load this module whenever the repository contains `.github/workflows/*`, `Docker
 ## 4. Lockfiles, Dependency & Build Provenance Integrity (`OWASP A06:2021`, `A08:2021`)
 
 - **Committed lockfiles & deterministic installs:** Every deployable app MUST commit its lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `Cargo.lock`, `go.sum`, `Gemfile.lock`) and install in CI/Docker with frozen flags (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `cargo build --locked`).
+- **100% monorepo test execution & read-only lint:** Reconcile CI test commands against all discovered test files (`*.spec.*`, `*.test.*`, `*.test.mjs`, `*.csproj` tests) so workspace globs never silently skip suites; keep CI `lint` scripts read-only (never `--fix` or `--write`).
+- **Brand & license provenance:** Verify `license`, `author`, and legal/docs files match the project's true ownership with no leftover upstream template identifiers.
 - **Vulnerability & license gates:** Run ecosystem vulnerability scanners (`npm audit --omit=dev`, `pip-audit`, `govulncheck`, `cargo audit`, or OSV-Scanner) in CI; triage critical/high CVEs with upgrades or documented, time-boxed mitigations.
 - **Publish & artifact provenance:** For published packages (npm, PyPI, GitHub Releases, container registries), enable trusted publishing / OIDC provenance (`npm publish --provenance`, SLSA attestations, cosign) and verify strict package allowlists (`npm pack --dry-run`) so secrets and tests never ship.
 - **No unverified remote scripts:** Flag `curl ... | sh` / `wget ... | bash` in Dockerfiles, setup scripts, and CI steps without SHA-256 checksum verification.
@@ -394,7 +408,7 @@ Apply whenever a GraphQL server, BFF, or API gateway is present:
 
 ## 6. Secrets Lifecycle, Rotation & Production Observability
 
-- **Secrets rotation & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; if any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
+- **Secrets rotation, triage & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; triage scanner outputs to separate PEM validator regexes and synthetic test placeholders from real leaked keys. If any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
 - **Centralized observability:** Configure structured JSON logs (with PII/secret redaction filters), RED/USE metrics (rate, errors, duration, saturation), distributed trace correlation IDs, and error tracking (Sentry/OpenTelemetry) with source maps uploaded privately (never exposed publicly in production bundles unless intended).
 - **Actionable alerting & backup verification:** Verify database automated backups/PITR are enabled and restore-tested; ensure alerts fire on sustained 5xx spikes, queue lag, disk/connection saturation, and failed cron/billing jobs without noisy alert fatigue.
 
@@ -426,8 +440,9 @@ Audit every shell, navbar, sidebar, drawer/modal, data table, card grid, and for
 ### Design Tokens, Dark Mode & Reduced Motion
 - **Token hygiene:** Consolidate magic hex colors, spacing steps, radii, and shadows into design tokens—CSS custom properties, Tailwind v3 `tailwind.config.*`, or **Tailwind v4 `@theme` blocks** (`@theme { --color-brand: ...; --font-sans: ...; }`). Avoid unlayered `!important` overrides outside reduced-motion resets.
 - **Visual hierarchy:** Enforce consistent container max-widths, page gutters, vertical section rhythm, equalized grid card heights (`h-full flex flex-col` + `mt-auto` on footer actions), and a single unmistakable primary CTA per view.
-- **Dark mode & `color-scheme`:** Declare `color-scheme: light dark` (or explicit per-theme `color-scheme`) on `:root` so native form controls, scrollbars, and autofill never render dark-on-dark or white-on-light invisible text. Verify contrast in **every** supported theme.
-- **Motion safety:** Wrap transitions, parallax, marquee loops, and auto-playing animations in `@media (prefers-reduced-motion: reduce)` fallbacks (or Tailwind `motion-reduce:*`) so vestibular triggers are disabled when requested.
+- **Dark mode & `color-scheme`:** Declare `color-scheme: light dark` (or explicit per-theme `color-scheme`) on `:root` so native form controls, scrollbars, and autofill never render dark-on-dark or white-on-light invisible text. Avoid relying on Tailwind `dark:` variants inside custom dark themes that do not toggle `.dark` on `<html>`; verify contrast and layout in **every** supported theme live.
+- **CSS specificity & overlay width traps:** Audit utility merges where attribute selectors (e.g. `data-[side=right]:w-3/4`) override `sm:max-w-*`, and avoid negative margins (`-mx-4 -mb-4`) on `DialogFooter` inside `p-0 overflow-hidden` containers.
+- **Motion & timer safety:** Wrap transitions, parallax, marquee loops, and auto-playing animations in `@media (prefers-reduced-motion: reduce)` fallbacks (or Tailwind `motion-reduce:*`). Ensure `useEffect` cleanup resets polling/active refs whenever clearing `setTimeout`/`setInterval` so React StrictMode double-mounts never stall state.
 
 ---
 
@@ -450,8 +465,11 @@ Every async screen, data view, widget, and form must implement all seven states:
 3. **Error:** Human-readable message + retry/recovery action (never raw HTTP codes, stack traces, or JSON dumps).
 4. **Silent-failure prevention:** Submitting an empty or invalid form MUST render visible field-level or banner validation feedback—never silently no-op.
 5. **Double-submit lock:** Disable or show pending state on submit buttons during async mutations; protect destructive actions with explicit confirmation.
-6. **Interactive & keyboard states:** Distinct `:hover`, `:focus-visible`, `:active`, and `:disabled` styles; modals and drawers trap focus, close on `Escape`, restore focus to the trigger, and release body scroll lock on unmount.
-7. **Not-found & crash recovery:** Custom `404` page and framework error boundary (`error.tsx`, React `ErrorBoundary`, Vue `onErrorCaptured`) with safe navigation home.
+6. **Interactive, Portal & Overlay Inventory Sweep:** Distinct `:hover`, `:focus-visible`, `:active`, and `:disabled` styles. Inventory every `Dialog`, `Sheet`, `Drawer`, and `Popover` and verify:
+   - Inline alerts/status banners render *inside* the active modal surface (never behind backdrops).
+   - Tall modals use bounded flex containers (`flex max-h-[90dvh] flex-col overflow-hidden p-0`) with sticky header/footer and an explicit Cancel action (without duplicate close buttons).
+   - Zero native `<select>` elements inside custom popovers/datepickers; modals trap focus, close on `Escape`, restore focus, and release scroll lock on unmount.
+7. **Not-found, settings 1:1 & zero-404 asset discipline:** Custom `404` page and error boundary (`error.tsx`, `ErrorBoundary`). Map every setting 1:1 to one canonical control (no duplicate settings cards), replace `DELETE`+`POST` edit chains with atomic `PATCH`, and use committed HTTP-200 status manifests (e.g. `status.json`) for optional client/vendor bundles so missing optional assets never emit console `404` noise.
 
 ---
 
@@ -467,7 +485,7 @@ Map every accessibility finding to its WCAG 2.2 criterion:
 | **`1.4.11` Non-text Contrast** | UI control boundaries (inputs, checkboxes, toggles, focus rings) and meaningful icons/chart elements `>= 3.0:1` against adjacent backgrounds. |
 | **`2.4.7` Focus Visible** | Every keyboard-focusable control renders a clear `:focus-visible` indicator; never apply `outline: none` without a visible replacement. |
 | **`2.4.11` Focus Not Obscured** | Sticky headers, bottom bars, banners, and FABs never completely cover focused controls or primary CTAs. |
-| **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`), counting enclosing `<label>` hit areas for checkboxes/radios. |
+| **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`) and **`>= 48×48px`** on POS/kiosk touch surfaces, counting enclosing `<label>` hit areas for checkboxes/radios. |
 | **`3.1.1` Language of Page** | Valid `<html lang="...">` matching primary page language; `lang` attribute on inline foreign-language passages where relevant. |
 | **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>`; `aria-label` on icon-only buttons; valid `aria-labelledby` targets (no dangling IDs); no duplicate `id` attributes; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
 
@@ -531,8 +549,9 @@ Every row must reflect an actually executed command. Any gate not executed MUST 
 | Preflight Scanner | `npx prodseal scan . --format json` | `0` | Pass / Warn / Fail | `<files scanned, bucket counts, baseline delta>` |
 | Typecheck | `<tsc --noEmit / pyright / cargo check>` | `0` | Pass / Fail / N/A | `<error count>` |
 | Lint & Format | `<eslint / biome / ruff / clippy>` | `0` | Pass / Warn / Fail / N/A | `<errors / warnings>` |
-| Test Suite | `<vitest run / pytest / go test / node --test>` | `0` | Pass / Fail / N/A | `<passed / failed / skipped>` |
+| Test Suite | `<vitest run / pytest / go test / node --test>` | `0` | Pass / Fail / N/A | `<executed / discovered test files; passed / failed / skipped>` |
 | Production Build | `<npm run build / cargo build --release>` | `0` | Pass / Fail / N/A | `<bundle / build notes>` |
+| Runtime Boot / DI | `<node dist/main.js / healthcheck>` | `0` | Pass / Fail / N/A | `<DI init + compiled boot verification>` |
 | Dependency Audit | `<npm audit --omit=dev / pip-audit / cargo audit>` | `0` | Pass / Warn / Fail / N/A | `<critical / high / moderate>` |
 | Runtime / Live Probe | `<npx prodseal dom-audit <url> --viewport both / API / CLI smoke>` | `0` | Pass / Fail / N/A | `<overflow, WCAG contrast, occlusion, LCP/CLS, console/network>` |
 

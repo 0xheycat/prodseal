@@ -37,6 +37,8 @@ Load this module whenever the repository contains `.github/workflows/*`, `Docker
 ## 4. Lockfiles, Dependency & Build Provenance Integrity (`OWASP A06:2021`, `A08:2021`)
 
 - **Committed lockfiles & deterministic installs:** Every deployable app MUST commit its lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `Cargo.lock`, `go.sum`, `Gemfile.lock`) and install in CI/Docker with frozen flags (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `cargo build --locked`).
+- **100% monorepo test execution & read-only lint:** Reconcile CI test commands against all discovered test files (`*.spec.*`, `*.test.*`, `*.test.mjs`, `*.csproj` tests) so workspace globs never silently skip suites; keep CI `lint` scripts read-only (never `--fix` or `--write`).
+- **Brand & license provenance:** Verify `license`, `author`, and legal/docs files match the project's true ownership with no leftover upstream template identifiers.
 - **Vulnerability & license gates:** Run ecosystem vulnerability scanners (`npm audit --omit=dev`, `pip-audit`, `govulncheck`, `cargo audit`, or OSV-Scanner) in CI; triage critical/high CVEs with upgrades or documented, time-boxed mitigations.
 - **Publish & artifact provenance:** For published packages (npm, PyPI, GitHub Releases, container registries), enable trusted publishing / OIDC provenance (`npm publish --provenance`, SLSA attestations, cosign) and verify strict package allowlists (`npm pack --dry-run`) so secrets and tests never ship.
 - **No unverified remote scripts:** Flag `curl ... | sh` / `wget ... | bash` in Dockerfiles, setup scripts, and CI steps without SHA-256 checksum verification.
@@ -55,6 +57,6 @@ Apply whenever a GraphQL server, BFF, or API gateway is present:
 
 ## 6. Secrets Lifecycle, Rotation & Production Observability
 
-- **Secrets rotation & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; if any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
+- **Secrets rotation, triage & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; triage scanner outputs to separate PEM validator regexes and synthetic test placeholders from real leaked keys. If any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
 - **Centralized observability:** Configure structured JSON logs (with PII/secret redaction filters), RED/USE metrics (rate, errors, duration, saturation), distributed trace correlation IDs, and error tracking (Sentry/OpenTelemetry) with source maps uploaded privately (never exposed publicly in production bundles unless intended).
 - **Actionable alerting & backup verification:** Verify database automated backups/PITR are enabled and restore-tested; ensure alerts fire on sustained 5xx spikes, queue lag, disk/connection saturation, and failed cron/billing jobs without noisy alert fatigue.

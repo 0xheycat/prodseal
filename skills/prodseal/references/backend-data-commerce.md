@@ -15,6 +15,8 @@ Every major check below maps to **OWASP Top 10:2021** and CWE identifiers so fin
 - **Deterministic Boundary Validation (`OWASP A03:2021` / `CWE-20`):**
   - Validate request body, query params, headers, cookies, and path params with a strict schema (`Zod`, `Valibot`, `TypeBox`, `Pydantic`, Go struct validator, Bean Validation) before executing domain logic.
   - Explicitly allowlist writable fields on `PATCH`/`PUT` updates to prevent mass-assignment privilege escalation (e.g. client injecting `role: "admin"`, `isVerified: true`, `balance: 999999`).
+  - **Zod v4 `.partial()` & `.refine()` trap:** In Zod v4, calling `.partial()` on a schema with `.default(...)` still injects defaults on omitted fields during `PATCH` (wiping arrays/rates to `[]`/`0`), and `.partial()` on `.refine()` throws at module load. Define explicit partial update schemas without `.default()` and assert `{}` parses to `{}` in contract tests.
+  - **Atomic `PATCH` & retry endpoints:** Never simulate edits or retries via `DELETE` followed by `POST` or swallowed `404`s; expose dedicated atomic `PATCH` / retry routes.
 - **Injection & Sink Hardening (`OWASP A03:2021` / `CWE-89`, `CWE-78`, `CWE-79`):**
   - Parameterize 100% of SQL, NoSQL, LDAP, and ORM raw queries—flag string concatenation or template literals inside SQL (`db.execute(\`... \${id}\`)`).
   - Avoid shell interpolation (`child_process.exec`, `subprocess(..., shell=True)`, `os.system`); use argument arrays (`execFile`/`spawn` with `shell: false`) and strict allowlists.
@@ -43,6 +45,7 @@ Every major check below maps to **OWASP Top 10:2021** and CWE identifiers so fin
   - Wrap multi-step state transitions in atomic transactions (`BEGIN ... COMMIT` / `db.transaction`) with explicit isolation where contention exists.
 - **File Uploads (`OWASP A04:2021` / `CWE-434`):**
   - Validate file content via magic bytes/MIME inspection (never file extension or `Content-Type` header alone), enforce max byte size, generate random server-side storage keys (prevent path traversal/overwrites), and serve untrusted user uploads from an isolated asset domain or with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+  - Ensure all runtime upload directories (`uploads/`) are excluded in `.gitignore` and never committed to source control.
 
 ---
 
@@ -52,6 +55,7 @@ Apply whenever the project handles prices, carts, discounts, subscriptions, cred
 
 - **Zero Client-Trusted Pricing (`OWASP A04:2021` — P0 if violated):**
   - Never accept unit price, subtotal, discount amount, tax, shipping fee, currency, or credit cost from client request payloads. Recompute every total server-side from authoritative database catalog, tax, and promo records at checkout creation time.
+  - **4-Layer Pricing & 100% Voucher Parity:** For promos, taxes, service charges, delivery fees, and 100% zero-total vouchers/coupons, trace all 4 layers in lockstep: Schema/DTO -> Server Pricing Engine -> Client Cart/Checkout Preview -> Receipts/Exports.
 - **Exact Money Math (P0/P1 if floating-point):**
   - Never use IEEE-754 floating-point math (`0.1 + 0.2`) or SQL `FLOAT`/`DOUBLE`/`REAL` columns for currency, balances, ledger entries, or taxes.
   - Store and compute monetary values in **integer minor units** (e.g. cents, pence, sen, or zero-decimal minor units for JPY/KRW/IDR using safe integers or `BigInt`, paired with ISO-4217 currency code) OR exact fixed-point **`Decimal`** (`NUMERIC(18,4)` / `DECIMAL` in SQL; `decimal.js`, Python `decimal.Decimal`, Go `shopspring/decimal`, Java `BigDecimal`).
@@ -70,4 +74,4 @@ Apply whenever the project handles prices, carts, discounts, subscriptions, cred
 
 - **Outbound I/O Resilience:** Every HTTP, database, queue, and RPC call must define explicit connect/request timeouts, bounded retries with exponential backoff + jitter (only on idempotent/transient `429`/`5xx` errors), and circuit breakers for degraded upstreams.
 - **Structured Logging & Redaction (`CWE-532`):** Emit structured JSON logs with request correlation IDs, status codes, and latency. Strip passwords, session cookies, `Authorization` headers, API keys, PAN/CVV payment fields, and raw PII before logs leave the process.
-- **Health & Graceful Shutdown:** Expose lightweight `/healthz` (liveness) and `/readyz` (upstream dependency check) endpoints without leaking internal hostnames/credentials. Handle `SIGTERM`/`SIGINT` by stopping new accepts, draining in-flight requests, flushing telemetry, and closing DB/queue pools cleanly.
+- **Health, Compiled Boot & Graceful Shutdown:** Expose lightweight `/healthz` (liveness) and `/readyz` (upstream dependency check) endpoints without leaking internal hostnames/credentials. Add a compiled-artifact boot smoke check (`node dist/main.js` / NestJS DI container init) because `tsc` and mocked unit tests miss missing DI module imports and runtime schema-load crashes. Handle `SIGTERM`/`SIGINT` by stopping new accepts, draining in-flight requests, flushing telemetry, and closing DB/queue pools cleanly.

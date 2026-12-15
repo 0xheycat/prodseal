@@ -36,7 +36,7 @@ export const CODE_EXTS = new Set([
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro",
   ".py", ".go", ".rs", ".kt", ".kts", ".java", ".swift", ".rb", ".php", ".cs",
   ".css", ".scss", ".html", ".sql", ".prisma", ".tf", ".tfvars",
-  ".sh", ".bash", ".zsh", ".ps1", ".xml", ".plist",
+  ".sh", ".bash", ".zsh", ".ps1", ".xml", ".plist", ".xaml", ".csproj",
 ]);
 
 export const JS_LIKE_EXTS = new Set([
@@ -286,6 +286,30 @@ export const RULES_CATALOG = Object.freeze([
   defineRule("go-default-http-no-timeout", "architecture_hygiene", "P2", "security_data_reliability",
     "Go default http.Get/Post/Do call has no request timeout", { owasp: "A05:2021", cwe: "CWE-400" },
     "Use a dedicated &http.Client{Timeout: ...} or http.NewRequestWithContext with a deadline."),
+  defineRule("mutating-lint-script", "gate_bypasses", "P1", "build_types_tests",
+    "Lint script mutates source files via --fix or --write during verification", { cwe: "CWE-710" },
+    "Remove --fix/--write from read-only lint scripts and keep auto-fixing under a separate lint:fix script."),
+  defineRule("zod-partial-default-injection", "architecture_hygiene", "P1", "security_data_reliability",
+    "Zod .partial() on schema with .default() or .refine() can inject defaults or throw at runtime", { owasp: "A04:2021", cwe: "CWE-20" },
+    "Define explicit partial update schemas without .default() and assert {} parses to {}."),
+  defineRule("uploads-dir-not-gitignored", "secrets_and_env", "P1", "security_data_reliability",
+    "Runtime uploads directory is not excluded by .gitignore", { owasp: "A01:2021", cwe: "CWE-200" },
+    "Add runtime uploads/ directories to .gitignore and remove committed runtime uploads."),
+  defineRule("css-specificity-overlay-trap", "ui_css_traps", "P2", "domain_excellence",
+    "Overlay width selector or negative-margin footer can clip or override responsive sizing", { wcag: "WCAG 2.2 1.4.10" },
+    "Avoid combining attribute-selector widths like data-[side=right]:w-3/4 with sm:max-w-* or negative-margin DialogFooter classes inside p-0 overflow-hidden modals."),
+  defineRule("native-blocking-messagebox", "placeholders_and_slop", "P2", "domain_excellence",
+    "Raw OS MessageBox.Show() breaks themed non-blocking desktop UI parity", {},
+    "Replace raw OS MessageBox.Show() calls with the application's themed non-blocking dialog component."),
+  defineRule("native-tiny-font-size", "ui_css_traps", "P2", "domain_excellence",
+    "Sub-10pt XAML FontSize degrades legibility on desktop displays", { wcag: "WCAG 2.2 1.4.4" },
+    "Raise sub-10pt XAML FontSize values to readable typography tokens (>= 12px)."),
+  defineRule("native-destructive-default-checked", "security_sinks", "P1", "domain_excellence",
+    "Destructive data-removal checkbox defaults to IsChecked=\"True\"", { owasp: "A04:2021", cwe: "CWE-1188" },
+    "Set destructive data-removal checkboxes to IsChecked=\"False\" by default and require explicit user opt-in."),
+  defineRule("hardcoded-staging-origin", "placeholders_and_slop", "P1", "copy_slop_brand",
+    "Hardcoded staging origin or endpoint defaulted in production-reachable code", { cwe: "CWE-489" },
+    "Resolve staging vs production origins from build/runtime configuration instead of defaulting to a staging endpoint."),
 ]);
 
 export const RULES_BY_ID = Object.freeze(
@@ -395,6 +419,10 @@ export const UI_TRAP_PATTERNS = Object.freeze([
   { id: "100vh-mobile-viewport-trap", re: /\b100vh\b|\bh-screen\b/, checkDvhFallback: true },
   { id: "overflow-x-hidden-bandaid", re: /overflow-x\s*:\s*hidden|\boverflow-x-hidden\b/ },
   { id: "css-important-override", re: /!\s*important\b/, checkReducedMotion: true },
+  {
+    id: "css-specificity-overlay-trap",
+    re: /data-\[side=(?:right|left)\]:w-3\/4[^\n]*sm:max-w-|sm:max-w-[^\n]*data-\[side=(?:right|left)\]:w-3\/4|(?:^|[\s"'`])-mx-[46]\b[^\n]*-mb-[46]\b/,
+  },
 ]);
 
 export const GHA_UNTRUSTED_EXPR_RE =
@@ -421,16 +449,33 @@ export function isPlaceholderSecretValue(value) {
 }
 
 function isDbUrlPlaceholder(user, pass) {
-  return isPlaceholderSecretValue(pass) || (user === "user" && /^pass(?:word)?$/i.test(pass));
+  return (
+    isPlaceholderSecretValue(pass) ||
+    (/^(?:user|postgres|test|dev|local)$/i.test(user) &&
+      /^(?:pass(?:word)?|test|postgres|secret|hidden|dummy)$/i.test(pass))
+  );
+}
+
+function isPemValidatorRegex(line) {
+  const s = String(line || "");
+  if (/[A-Za-z0-9+/]{32,}={0,2}/.test(s)) return false;
+  const hasRegexWrapper =
+    /\/[^/\n]*BEGIN[^/\n]*END[^/\n]*\//.test(s) ||
+    /\bnew\s+RegExp\s*\([^)]*BEGIN[^)]*END[^)]*\)/.test(s);
+  if (!hasRegexWrapper) return false;
+  return /(?:\[\\s\\S\]|\.\*|\.\+|\\s|\\r|\\n)/.test(s);
 }
 
 export function redactLineSecrets(rawLine, options = {}) {
-  const { isEnvTemplate = false } = options;
+  const { isEnvTemplate = false, isTestFile = false } = options;
   let redacted = rawLine;
   const matchedRules = [];
   const seenRules = new Set();
 
   for (const spec of SECRET_SPAN_PATTERNS) {
+    if (spec.id === "private-key-pem" && isPemValidatorRegex(rawLine)) {
+      continue;
+    }
     const re = new RegExp(spec.re.source, spec.re.flags);
     let hitOnRule = false;
 
@@ -440,7 +485,7 @@ export function redactLineSecrets(rawLine, options = {}) {
         const user = args[1] || "";
         const pass = args[2] || "";
         const hostPart = args[3] || "";
-        if (isEnvTemplate && isDbUrlPlaceholder(user, pass)) return fullMatch;
+        if ((isEnvTemplate || isTestFile) && isDbUrlPlaceholder(user, pass)) return fullMatch;
         hitOnRule = true;
         const protoIdx = fullMatch.indexOf("://");
         const proto = protoIdx !== -1 ? fullMatch.slice(0, protoIdx + 3) : "";

@@ -89,7 +89,8 @@ ProdSeal compiles one canonical skill (`skills/prodseal/`) into native formats f
 | **OpenCode, Continue & Aider** | `.opencode/skills/prodseal/SKILL.md`<br/>`.continue/rules/prodseal.md` · `aider --read` | `npx prodseal init --target opencode,continue,aider`<br/>or `aider --read .agents/skills/prodseal/SKILL.md` |
 | **GitHub Actions CI** | Root `action.yml` (`SARIF 2.1.0` + Step Summary) | `uses: 0xheycat/prodseal@v1` |
 
-> **Zero-clobber guarantee:** `npx prodseal init` never overwrites user-authored `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `.github/copilot-instructions.md`. Passing `--with-instructions` updates only an idempotent `<!-- prodseal:start --> ... <!-- prodseal:end -->` pointer block.
+- **Zero-clobber guarantee:** `npx prodseal init` never overwrites user-authored `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `.github/copilot-instructions.md`. Passing `--with-instructions` updates only an idempotent `<!-- prodseal:start --> ... <!-- prodseal:end -->` pointer block.
+- **v1.1 hardening:** Adds `.NET` / WPF / XAML desktop scanning, Zod `.partial()` default-injection detection, mutating `lint --fix` gate detection, unignored `uploads/` checks, monorepo `testInventory` discovery, CDP console/4xx/5xx & modal/overlay DOM probes, and refined PEM-regex / test-placeholder secret triage.
 
 ---
 
@@ -293,7 +294,7 @@ container.innerHTML = sanitizedMarkup;
 | Command | Purpose | Key Flags |
 | :--- | :--- | :--- |
 | `npx prodseal scan [dir]` | Run deterministic static preflight scan | `--format text\|json\|markdown\|sarif`, `--fail-on p0\|p1\|p2\|any\|<bucket>`, `--ignore <glob>`, `--no-limit`, `--save-baseline <file>`, `--compare-baseline <file>` |
-| `npx prodseal dom-audit <url>` | Run headless CDP DOM metrology probe (`alias: dom-probe`) | `--viewport mobile\|desktop\|both`, `--format text\|json` |
+| `npx prodseal dom-audit <url>` | Run headless CDP DOM metrology probe (`alias: dom-probe`) | `--viewport mobile\|tablet\|laptop\|desktop\|both\|all\|WxH,...`, `--format text\|json` |
 | `npx prodseal score` | Compute deterministic 5-pillar `0-100` score & verdict | `--scan <scan.json>`, `--gates <gates.json>`, `--format text\|json\|markdown` |
 | `npx prodseal init` | Auto-detect and install skill/adapters for active AI agents | `--target <list\|all>`, `--global`, `--rules-only`, `--with-instructions`, `--symlink`, `--dry-run`, `--yes` |
 | `npx prodseal doctor` | Verify installed skills, adapters, and runtime prerequisites | `--global` |

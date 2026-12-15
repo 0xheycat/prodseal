@@ -32,9 +32,9 @@ function readScorerVersion() {
       if (pkg && typeof pkg.version === "string") return pkg.version;
     }
   } catch {
-    return "1.0.1";
+    return "1.1.0";
   }
-  return "1.0.1";
+  return "1.1.0";
 }
 
 const SEVERITY_PENALTY = Object.freeze({

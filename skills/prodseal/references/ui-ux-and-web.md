@@ -22,8 +22,9 @@ Audit every shell, navbar, sidebar, drawer/modal, data table, card grid, and for
 ### Design Tokens, Dark Mode & Reduced Motion
 - **Token hygiene:** Consolidate magic hex colors, spacing steps, radii, and shadows into design tokens—CSS custom properties, Tailwind v3 `tailwind.config.*`, or **Tailwind v4 `@theme` blocks** (`@theme { --color-brand: ...; --font-sans: ...; }`). Avoid unlayered `!important` overrides outside reduced-motion resets.
 - **Visual hierarchy:** Enforce consistent container max-widths, page gutters, vertical section rhythm, equalized grid card heights (`h-full flex flex-col` + `mt-auto` on footer actions), and a single unmistakable primary CTA per view.
-- **Dark mode & `color-scheme`:** Declare `color-scheme: light dark` (or explicit per-theme `color-scheme`) on `:root` so native form controls, scrollbars, and autofill never render dark-on-dark or white-on-light invisible text. Verify contrast in **every** supported theme.
-- **Motion safety:** Wrap transitions, parallax, marquee loops, and auto-playing animations in `@media (prefers-reduced-motion: reduce)` fallbacks (or Tailwind `motion-reduce:*`) so vestibular triggers are disabled when requested.
+- **Dark mode & `color-scheme`:** Declare `color-scheme: light dark` (or explicit per-theme `color-scheme`) on `:root` so native form controls, scrollbars, and autofill never render dark-on-dark or white-on-light invisible text. Avoid relying on Tailwind `dark:` variants inside custom dark themes that do not toggle `.dark` on `<html>`; verify contrast and layout in **every** supported theme live.
+- **CSS specificity & overlay width traps:** Audit utility merges where attribute selectors (e.g. `data-[side=right]:w-3/4`) override `sm:max-w-*`, and avoid negative margins (`-mx-4 -mb-4`) on `DialogFooter` inside `p-0 overflow-hidden` containers.
+- **Motion & timer safety:** Wrap transitions, parallax, marquee loops, and auto-playing animations in `@media (prefers-reduced-motion: reduce)` fallbacks (or Tailwind `motion-reduce:*`). Ensure `useEffect` cleanup resets polling/active refs whenever clearing `setTimeout`/`setInterval` so React StrictMode double-mounts never stall state.
 
 ---
 
@@ -46,8 +47,11 @@ Every async screen, data view, widget, and form must implement all seven states:
 3. **Error:** Human-readable message + retry/recovery action (never raw HTTP codes, stack traces, or JSON dumps).
 4. **Silent-failure prevention:** Submitting an empty or invalid form MUST render visible field-level or banner validation feedback—never silently no-op.
 5. **Double-submit lock:** Disable or show pending state on submit buttons during async mutations; protect destructive actions with explicit confirmation.
-6. **Interactive & keyboard states:** Distinct `:hover`, `:focus-visible`, `:active`, and `:disabled` styles; modals and drawers trap focus, close on `Escape`, restore focus to the trigger, and release body scroll lock on unmount.
-7. **Not-found & crash recovery:** Custom `404` page and framework error boundary (`error.tsx`, React `ErrorBoundary`, Vue `onErrorCaptured`) with safe navigation home.
+6. **Interactive, Portal & Overlay Inventory Sweep:** Distinct `:hover`, `:focus-visible`, `:active`, and `:disabled` styles. Inventory every `Dialog`, `Sheet`, `Drawer`, and `Popover` and verify:
+   - Inline alerts/status banners render *inside* the active modal surface (never behind backdrops).
+   - Tall modals use bounded flex containers (`flex max-h-[90dvh] flex-col overflow-hidden p-0`) with sticky header/footer and an explicit Cancel action (without duplicate close buttons).
+   - Zero native `<select>` elements inside custom popovers/datepickers; modals trap focus, close on `Escape`, restore focus, and release scroll lock on unmount.
+7. **Not-found, settings 1:1 & zero-404 asset discipline:** Custom `404` page and error boundary (`error.tsx`, `ErrorBoundary`). Map every setting 1:1 to one canonical control (no duplicate settings cards), replace `DELETE`+`POST` edit chains with atomic `PATCH`, and use committed HTTP-200 status manifests (e.g. `status.json`) for optional client/vendor bundles so missing optional assets never emit console `404` noise.
 
 ---
 
@@ -63,7 +67,7 @@ Map every accessibility finding to its WCAG 2.2 criterion:
 | **`1.4.11` Non-text Contrast** | UI control boundaries (inputs, checkboxes, toggles, focus rings) and meaningful icons/chart elements `>= 3.0:1` against adjacent backgrounds. |
 | **`2.4.7` Focus Visible** | Every keyboard-focusable control renders a clear `:focus-visible` indicator; never apply `outline: none` without a visible replacement. |
 | **`2.4.11` Focus Not Obscured** | Sticky headers, bottom bars, banners, and FABs never completely cover focused controls or primary CTAs. |
-| **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`), counting enclosing `<label>` hit areas for checkboxes/radios. |
+| **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`) and **`>= 48×48px`** on POS/kiosk touch surfaces, counting enclosing `<label>` hit areas for checkboxes/radios. |
 | **`3.1.1` Language of Page** | Valid `<html lang="...">` matching primary page language; `lang` attribute on inline foreign-language passages where relevant. |
 | **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>`; `aria-label` on icon-only buttons; valid `aria-labelledby` targets (no dangling IDs); no duplicate `id` attributes; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
 

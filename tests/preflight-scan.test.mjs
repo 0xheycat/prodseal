@@ -396,3 +396,146 @@ describe("preflight-scan: --fail-on, SARIF 2.1.0, determinism, baseline & audite
     }
   });
 });
+
+describe("preflight-scan: v1.1 domain analyzers & false-positive precision", () => {
+  it("flags mutating lint scripts, Zod .partial() default-injection, unignored uploads/, and CSS overlay traps", () => {
+    const dir = createTempRepo("v11-web-backend", {
+      ".gitignore": "node_modules/\n",
+      "package.json": JSON.stringify(
+        {
+          name: "v11-fixture",
+          scripts: {
+            lint: "eslint . --fix",
+            "lint:fix": "eslint . --fix",
+            "lint:check": "eslint . --max-warnings 0",
+          },
+        },
+        null,
+        2
+      ),
+      "src/schema.ts": [
+        "import { z } from 'zod';",
+        "export const MenuItemSchema = z.object({",
+        "  name: z.string(),",
+        "  discountPercent: z.number().default(0),",
+        "});",
+        "export const PatchMenuSchema = MenuItemSchema.partial();",
+        "export const CleanPatchSchema = z.object({ name: z.string() }).partial();",
+        "export const RefinedPatchSchema = z.object({ a: z.number() }).refine((v) => v.a > 0).partial();",
+      ].join("\n"),
+      "src/Sheet.tsx": [
+        "export function Drawer() {",
+        "  return (",
+        "    <div className=\"data-[side=right]:w-3/4 sm:max-w-xl\">",
+        "      <footer className=\"-mx-4 -mb-4 p-4\">Actions</footer>",
+        "    </div>",
+        "  );",
+        "}",
+      ].join("\n"),
+      "apps/backend/uploads/dish.webp": "binary-image-bytes",
+      "apps/web/uploads/.gitkeep": "",
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const allRules = new Set(Object.values(report.findings).flat().map((f) => f.rule));
+      assert.ok(allRules.has("mutating-lint-script"), "lint --fix must be flagged");
+      const lintHits = report.findings.gate_bypasses.filter((f) => f.rule === "mutating-lint-script");
+      assert.equal(lintHits.length, 1, "lint:fix must not be flagged");
+
+      const zodHits = report.findings.architecture_hygiene.filter((f) => f.rule === "zod-partial-default-injection");
+      assert.equal(zodHits.length, 2, "MenuItemSchema.partial() and .refine().partial() must fire, CleanPatchSchema must not");
+
+      const uploadHits = report.findings.secrets_and_env.filter((f) => f.rule === "uploads-dir-not-gitignored");
+      assert.equal(uploadHits.length, 1, "non-empty apps/backend/uploads must fire while .gitkeep-only apps/web/uploads must not");
+
+      const cssOverlayHits = report.findings.ui_css_traps.filter((f) => f.rule === "css-specificity-overlay-trap");
+      assert.equal(cssOverlayHits.length, 2, "Sheet data-[side=right]:w-3/4 + sm:max-w-xl and -mx-4 -mb-4 footer must fire");
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("detects .NET/WPF native desktop projects, MessageBox.Show, tiny XAML FontSize, destructive checked boxes, StagingOrigin, and testInventory", () => {
+    const dir = createTempRepo("v11-dotnet-inventory", {
+      "windows/LJS.Setup/LJS.Setup.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><UseWPF>true</UseWPF></PropertyGroup></Project>\n",
+      "windows/LJS.Setup/App.cs": [
+        "using System.Windows;",
+        "public class App {",
+        "  public void Run() { MessageBox.Show(\"Error\"); }",
+        "  public string Origin = StagingOrigin;",
+        "}",
+      ].join("\n"),
+      "windows/LJS.Setup/MainWindow.xaml": [
+        "<Window>",
+        "  <TextBlock FontSize=\"9\" Text=\"Footnote\" />",
+        "  <CheckBox x:Name=\"RemoveLocalDataCheck\" IsChecked=\"True\" Content=\"Delete local data\" />",
+        "  <CheckBox x:Name=\"KeepShortcutCheck\" IsChecked=\"True\" Content=\"Create shortcut\" />",
+        "</Window>",
+      ].join("\n"),
+      "apps/backend/src/orders.spec.ts": "export const t1 = 1;\n",
+      "apps/backend/src/orders.test.mjs": "export const t2 = 2;\n",
+      "apps/web/src/cart.test.ts": "export const t3 = 3;\n",
+      "windows/LJS.Tests/LicenseTests.cs": "public class LicenseTests {}\n",
+      "scripts/test_sync.py": "def test_ok(): pass\n",
+    });
+
+    try {
+      const report = scanRepo(dir);
+      assert.ok(report.archetypes.includes("native-desktop-mobile"));
+      assert.ok(report.recommendedPlaybooks.includes("references/ai-agents-cli-native.md"));
+      assert.ok(report.detectedStacks.some((s) => /\.NET/i.test(s)));
+
+      const allRules = new Set(Object.values(report.findings).flat().map((f) => f.rule));
+      assert.ok(allRules.has("native-blocking-messagebox"));
+      assert.ok(allRules.has("native-tiny-font-size"));
+      assert.ok(allRules.has("native-destructive-default-checked"));
+      assert.ok(allRules.has("hardcoded-staging-origin"));
+
+      const destructiveHits = report.findings.security_sinks.filter((f) => f.rule === "native-destructive-default-checked");
+      assert.equal(destructiveHits.length, 1, "only RemoveLocalDataCheck should fire, not KeepShortcutCheck");
+
+      assert.equal(report.testInventory.totalTestFiles, 5);
+      assert.equal(report.testInventory.byPattern["*.spec.ts"], 1);
+      assert.equal(report.testInventory.byPattern["*.test.mjs"], 1);
+      assert.equal(report.testInventory.byPattern["*.test.ts"], 1);
+      assert.equal(report.testInventory.byPattern["*Test(s).cs"], 1);
+      assert.equal(report.testInventory.byPattern.pytest, 1);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("ignores PEM validator regexes and synthetic test DB placeholders while still catching real PEM headers and real passwords", () => {
+    const secrets = buildSyntheticSecrets();
+    const pemStart = ["-----BEGIN", "PRIVATE", "KEY-----"].join(" ");
+    const pemEnd = ["-----END", "PRIVATE", "KEY-----"].join(" ");
+    const proto = ["postgres", "://"].join("");
+
+    const dir = createTempRepo("v11-secret-triage", {
+      "src/pem-validator.ts": [
+        `export function isPem(v: string) { return /^${pemStart}[\\s\\S]+${pemEnd}$/.test(v); }`,
+      ].join("\n"),
+      "src/real-pem.ts": [
+        `export const key = "${pemStart}\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC";`,
+      ].join("\n"),
+      "src/orders.test.mjs": [
+        `const safeTestDb = "${proto}user:pass@localhost:5432/test_db";`,
+        `const realLeakedDb = "${secrets.dbUrl()}";`,
+      ].join("\n"),
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const secLocs = report.findings.secrets_and_env.map((f) => f.location);
+      assert.equal(secLocs.includes("src/pem-validator.ts:L1"), false, "PEM validator regex must not false-positive");
+      assert.equal(secLocs.includes("src/real-pem.ts:L1"), true, "real PEM key header must still be caught");
+      assert.equal(secLocs.includes("src/orders.test.mjs:L1"), false, "placeholder test DB URL must not false-positive");
+      assert.equal(secLocs.includes("src/orders.test.mjs:L2"), true, "real DB password in test file must still be caught");
+      const jsonOut = formatReport(report, "json");
+      assert.equal(jsonOut.includes(secrets.dbPass), false, "real password must be redacted");
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+});

@@ -1,7 +1,7 @@
 {
   "name": "prodseal",
   "displayName": "ProdSeal",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness rubric, headless DOM probe, and multi-domain hardening skill.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

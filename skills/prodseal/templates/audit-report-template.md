@@ -33,8 +33,9 @@ Every row must reflect an actually executed command. Any gate not executed MUST 
 | Preflight Scanner | `npx prodseal scan . --format json` | `0` | Pass / Warn / Fail | `<files scanned, bucket counts, baseline delta>` |
 | Typecheck | `<tsc --noEmit / pyright / cargo check>` | `0` | Pass / Fail / N/A | `<error count>` |
 | Lint & Format | `<eslint / biome / ruff / clippy>` | `0` | Pass / Warn / Fail / N/A | `<errors / warnings>` |
-| Test Suite | `<vitest run / pytest / go test / node --test>` | `0` | Pass / Fail / N/A | `<passed / failed / skipped>` |
+| Test Suite | `<vitest run / pytest / go test / node --test>` | `0` | Pass / Fail / N/A | `<executed / discovered test files; passed / failed / skipped>` |
 | Production Build | `<npm run build / cargo build --release>` | `0` | Pass / Fail / N/A | `<bundle / build notes>` |
+| Runtime Boot / DI | `<node dist/main.js / healthcheck>` | `0` | Pass / Fail / N/A | `<DI init + compiled boot verification>` |
 | Dependency Audit | `<npm audit --omit=dev / pip-audit / cargo audit>` | `0` | Pass / Warn / Fail / N/A | `<critical / high / moderate>` |
 | Runtime / Live Probe | `<npx prodseal dom-audit <url> --viewport both / API / CLI smoke>` | `0` | Pass / Fail / N/A | `<overflow, WCAG contrast, occlusion, LCP/CLS, console/network>` |
 

@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { VIEWPORT_PRESETS, parseViewportSpecs } from "../src/dom-runner.mjs";
+import { VIEWPORT_PRESETS, createViewportNetworkTracker, parseViewportSpecs } from "../src/dom-runner.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -447,6 +447,65 @@ describe("dom-audit-probe.js: syntax, contrast, overflow, occlusion, touch, inpu
     assert.equal(result.seoMeta.twitterCard, "summary_large_image");
     assert.equal(result.seoMeta.hasJsonLd, true);
   });
+
+  it("detects open dialog overflow, native <select> inside overlays, and feedback alerts outside open dialogs", () => {
+    const overflowing = runProbeInMockDom({
+      viewportWidth: 375,
+      viewportHeight: 600,
+      setup({ add }) {
+        const dlg = add({
+          tag: "div",
+          id: "tall-modal",
+          attrs: { role: "dialog" },
+          rect: { left: 16, top: 20, right: 359, bottom: 720, width: 343, height: 700 },
+        });
+        add(
+          {
+            tag: "select",
+            id: "native-sel",
+            rect: { left: 24, top: 60, right: 200, bottom: 100, width: 176, height: 40 },
+          },
+          dlg
+        );
+        add({
+          tag: "div",
+          id: "outside-alert",
+          attrs: { role: "alert" },
+          directText: "Saved behind backdrop",
+          rect: { left: 10, top: 10, right: 250, bottom: 40, width: 240, height: 30 },
+        });
+      },
+    });
+
+    const kinds = overflowing.dialogIssues.map((d) => d.kind);
+    assert.ok(kinds.includes("dialog-viewport-overflow"));
+    assert.ok(kinds.includes("native-select-in-overlay"));
+    assert.ok(kinds.includes("feedback-outside-dialog"));
+
+    const clean = runProbeInMockDom({
+      viewportWidth: 375,
+      viewportHeight: 812,
+      setup({ add }) {
+        const dlg = add({
+          tag: "div",
+          id: "clean-modal",
+          attrs: { role: "dialog" },
+          rect: { left: 16, top: 40, right: 359, bottom: 540, width: 343, height: 500 },
+        });
+        add(
+          {
+            tag: "div",
+            id: "inside-alert",
+            attrs: { role: "status" },
+            directText: "Saved",
+            rect: { left: 24, top: 60, right: 240, bottom: 90, width: 216, height: 30 },
+          },
+          dlg
+        );
+      },
+    });
+    assert.equal(clean.summary.dialogIssues, 0);
+  });
 });
 
 describe("dom-runner: viewport presets and custom WxH spec parsing", () => {
@@ -515,5 +574,22 @@ describe("dom-runner: viewport presets and custom WxH spec parsing", () => {
     );
     assert.equal(badCli.status, 2);
     assert.match(badCli.stderr, /Invalid --viewport/);
+  });
+
+  it("tracks console errors, uncaught exceptions, and HTTP >= 400 / failed network requests cleanly", () => {
+    const tracker = createViewportNetworkTracker();
+    tracker.onConsole({ type: "log", args: [{ value: "ignore info" }] });
+    tracker.onConsole({ type: "error", args: [{ value: "Failed to hydrate" }] });
+    tracker.onException({ exceptionDetails: { text: "ReferenceError: x is not defined" } });
+    tracker.onResponse({ response: { url: "http://127.0.0.1:3000/ok", status: 200 }, type: "XHR" });
+    tracker.onResponse({ response: { url: "http://127.0.0.1:3000/vendor/missing.json", status: 404 }, type: "Fetch" });
+    tracker.onLoadingFailed({ canceled: true, errorText: "net::ERR_ABORTED" });
+    tracker.onLoadingFailed({ canceled: false, errorText: "net::ERR_CONNECTION_REFUSED", type: "Fetch" });
+
+    const out = tracker.result();
+    assert.equal(out.consoleErrors.length, 2);
+    assert.equal(out.failedRequests.length, 2);
+    assert.equal(out.failedRequests[0].status, 404);
+    assert.equal(out.failedRequests[1].errorText, "net::ERR_CONNECTION_REFUSED");
   });
 });

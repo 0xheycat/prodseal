@@ -476,6 +476,15 @@ class CdpSession {
     });
   }
 
+  on(method, handler) {
+    if (!this.eventListeners.has(method)) {
+      this.eventListeners.set(method, new Set());
+    }
+    const set = this.eventListeners.get(method);
+    set.add(handler);
+    return () => set.delete(handler);
+  }
+
   waitForEvent(method, sessionId, timeoutMs = 20000) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -581,6 +590,53 @@ function validateTargetUrl(rawUrl) {
   return parsed.toString();
 }
 
+export function createViewportNetworkTracker(maxItems = 30) {
+  const consoleErrors = [];
+  const failedRequests = [];
+
+  return {
+    onConsole(params = {}) {
+      if (params.type !== "error" || consoleErrors.length >= maxItems) return;
+      const parts = Array.isArray(params.args)
+        ? params.args.map((a) => (a && (a.value !== undefined ? String(a.value) : a.description)) || "").filter(Boolean)
+        : [];
+      consoleErrors.push({
+        type: "console.error",
+        text: (parts.join(" ") || "Console error").slice(0, 200),
+      });
+    },
+    onException(params = {}) {
+      if (consoleErrors.length >= maxItems) return;
+      const det = params.exceptionDetails || {};
+      const msg = det.exception?.description || det.text || "Uncaught exception";
+      consoleErrors.push({
+        type: "exception",
+        text: String(msg).slice(0, 200),
+      });
+    },
+    onResponse(params = {}) {
+      if (!params.response || params.response.status < 400 || failedRequests.length >= maxItems) return;
+      failedRequests.push({
+        url: String(params.response.url || "").slice(0, 160),
+        status: params.response.status,
+        type: params.type || "Other",
+      });
+    },
+    onLoadingFailed(params = {}) {
+      if (params.canceled || failedRequests.length >= maxItems) return;
+      failedRequests.push({
+        url: "",
+        status: 0,
+        errorText: String(params.errorText || "net::ERR_FAILED").slice(0, 120),
+        type: params.type || "Other",
+      });
+    },
+    result() {
+      return { consoleErrors, failedRequests };
+    },
+  };
+}
+
 export async function runDomAudit(url, options = {}) {
   const targetUrl = validateTargetUrl(url);
   const viewportMode = options.viewport || "both";
@@ -623,6 +679,7 @@ export async function runDomAudit(url, options = {}) {
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     await cdp.send("Page.enable", {}, sessionId);
     await cdp.send("Runtime.enable", {}, sessionId);
+    await cdp.send("Network.enable", {}, sessionId);
 
     const results = {};
     for (const vp of selectedViewports) {
@@ -637,21 +694,34 @@ export async function runDomAudit(url, options = {}) {
         sessionId
       );
 
-      const loadPromise = cdp.waitForEvent("Page.loadEventFired", sessionId, timeoutMs);
-      await cdp.send("Page.navigate", { url: targetUrl }, sessionId, timeoutMs);
-      await loadPromise;
-      await sleep(600);
+      const tracker = createViewportNetworkTracker();
+      const unsubs = [
+        cdp.on("Runtime.consoleAPICalled", (p, sid) => (!sid || sid === sessionId) && tracker.onConsole(p)),
+        cdp.on("Runtime.exceptionThrown", (p, sid) => (!sid || sid === sessionId) && tracker.onException(p)),
+        cdp.on("Network.responseReceived", (p, sid) => (!sid || sid === sessionId) && tracker.onResponse(p)),
+        cdp.on("Network.loadingFailed", (p, sid) => (!sid || sid === sessionId) && tracker.onLoadingFailed(p)),
+      ];
 
-      const evalRes = await cdp.send(
-        "Runtime.evaluate",
-        {
-          expression: `(${probeSource})`,
-          returnByValue: true,
-          awaitPromise: true,
-        },
-        sessionId,
-        timeoutMs
-      );
+      let evalRes;
+      try {
+        const loadPromise = cdp.waitForEvent("Page.loadEventFired", sessionId, timeoutMs);
+        await cdp.send("Page.navigate", { url: targetUrl }, sessionId, timeoutMs);
+        await loadPromise;
+        await sleep(600);
+
+        evalRes = await cdp.send(
+          "Runtime.evaluate",
+          {
+            expression: `(${probeSource})`,
+            returnByValue: true,
+            awaitPromise: true,
+          },
+          sessionId,
+          timeoutMs
+        );
+      } finally {
+        for (const off of unsubs) off();
+      }
 
       if (evalRes.exceptionDetails) {
         const desc =
@@ -661,7 +731,17 @@ export async function runDomAudit(url, options = {}) {
         throw new Error(`DOM probe failed on ${vp.name} viewport: ${desc}`);
       }
 
-      results[vp.name] = evalRes.result ? evalRes.result.value : null;
+      const probeVal = evalRes.result ? evalRes.result.value : null;
+      const net = tracker.result();
+      if (probeVal && typeof probeVal === "object") {
+        probeVal.consoleErrors = net.consoleErrors;
+        probeVal.failedRequests = net.failedRequests;
+        if (probeVal.summary && typeof probeVal.summary === "object") {
+          probeVal.summary.consoleErrors = net.consoleErrors.length;
+          probeVal.summary.failedRequests = net.failedRequests.length;
+        }
+      }
+      results[vp.name] = probeVal;
     }
 
     await cdp.send("Target.closeTarget", { targetId }).catch((err) => err);

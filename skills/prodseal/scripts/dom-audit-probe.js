@@ -806,6 +806,71 @@
       ? Boolean(doc.querySelector('script[type="application/ld+json"]'))
       : false;
 
+  // --- 10. Open Dialog / Overlay / Portal Health ---
+  const dialogIssues = [];
+  const openDialogs = [];
+  for (const { el, prefix } of collected) {
+    if (!isActuallyVisible(el)) continue;
+    const tag = String(el.tagName || "").toUpperCase();
+    const role = (typeof el.getAttribute === "function" && el.getAttribute("role")) || "";
+    if (role === "dialog" || role === "alertdialog" || (tag === "DIALOG" && el.hasAttribute("open"))) {
+      openDialogs.push({ el, prefix });
+      const r = el.getBoundingClientRect();
+      if (r.bottom > vh + 2 || r.top < -2 || r.right > vw + 2 || r.left < -2) {
+        if (dialogIssues.length < 20) {
+          dialogIssues.push({
+            kind: "dialog-viewport-overflow",
+            selector: selectorFor(el, prefix),
+            overflowBottomPx: Math.max(0, Math.round(r.bottom - vh)),
+            overflowRightPx: Math.max(0, Math.round(r.right - vw)),
+          });
+        }
+      }
+    }
+  }
+
+  for (const { el, prefix } of collected) {
+    if (dialogIssues.length >= 20) break;
+    if (!isActuallyVisible(el)) continue;
+    const tag = String(el.tagName || "").toUpperCase();
+    const role = (typeof el.getAttribute === "function" && el.getAttribute("role")) || "";
+
+    if (tag === "SELECT") {
+      const parentDlg = openDialogs.find((d) => d.el.contains(el));
+      let insideOverlay = Boolean(parentDlg);
+      if (!insideOverlay) {
+        let cur = getParentAcrossShadow(el);
+        let guard = 0;
+        while (cur && cur.nodeType === 1 && guard < 30) {
+          guard += 1;
+          const curRole = (typeof cur.getAttribute === "function" && cur.getAttribute("role")) || "";
+          if (curRole === "listbox" || (typeof cur.hasAttribute === "function" && cur.hasAttribute("data-radix-popper-content-wrapper"))) {
+            insideOverlay = true;
+            break;
+          }
+          cur = getParentAcrossShadow(cur);
+        }
+      }
+      if (insideOverlay) {
+        dialogIssues.push({
+          kind: "native-select-in-overlay",
+          selector: selectorFor(el, prefix),
+          dialogSelector: parentDlg ? selectorFor(parentDlg.el, parentDlg.prefix) : null,
+        });
+      }
+    }
+
+    if (openDialogs.length > 0 && (role === "alert" || role === "status")) {
+      if (!openDialogs.some((d) => d.el.contains(el))) {
+        dialogIssues.push({
+          kind: "feedback-outside-dialog",
+          selector: selectorFor(el, prefix),
+          textPreview: String(el.textContent || "").trim().slice(0, 40),
+        });
+      }
+    }
+  }
+
   const rootOverflowX = docEl ? getStyle(docEl).overflowX : "visible";
   const bodyOverflowX = body ? getStyle(body).overflowX : "visible";
   const hasHorizontalOverflow = scrollWidth > vw + 1 || overflowCulprits.length > 0;
@@ -847,6 +912,7 @@
       imagesWithoutDimensions: imagesWithoutDimensions.length,
       aboveFoldLazyImages: aboveFoldLazyImages.length,
       renderBlockingScripts: renderBlockingScripts.length,
+      dialogIssues: dialogIssues.length,
       a11yIssues: a11yIssueCount,
       lcpMs: performanceMetrics.lcpMs,
       cls: performanceMetrics.cls,
@@ -861,6 +927,7 @@
     imagesWithoutDimensions,
     aboveFoldLazyImages,
     renderBlockingScripts,
+    dialogIssues,
     performance: performanceMetrics,
     a11y: {
       htmlLang: docEl ? docEl.getAttribute("lang") || null : null,
