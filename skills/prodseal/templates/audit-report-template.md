@@ -4,7 +4,7 @@
 > **Verdict:** `SHIP READY` | `NEEDS FIXES` | `BLOCKED`
 > **Deterministic Readiness Score:** `<XX / 100>` *(computed by `score-audit.mjs`; any P0 or red critical gate caps score at `<= 69` and locks verdict to `BLOCKED`)*
 > **Detected Stack & Archetypes:** `<e.g., Next.js 15 + Hono API + Postgres/Drizzle + GitHub Actions>`
-> **Active Playbooks:** `<ui-ux-and-web | backend-data-commerce | ai-agents-cli-native | infra-ci-supply-chain>`
+> **Active Playbooks:** `<ui-ux-and-web | backend-data-commerce | ai-agents-cli-native | infra-ci-supply-chain | security-chains-and-ledger-invariants>`
 > **Audit Scope & Commit:** `<branch @ short-sha | working tree>` · **Date:** `<YYYY-MM-DD>`
 
 ---
@@ -20,7 +20,18 @@
 | Domain Excellence (Active Playbooks) | 25 | `XX/25` | Pass / Warn / Fail | |
 | **Total (Deterministic)** | **100** | **`XX/100`** | **`<VERDICT>`** | `P0: <n> · P1: <n> · P2: <n> · P3: <n>` |
 
-*Scoring formula: P0 = −15, P1 = −5, P2 = −2, P3 = −0.5 (max −3 total), floored at `0` per pillar. Hard invariants: `BLOCKED` if `P0 >= 1`, live secret found, or build/typecheck/tests fail (`score <= 69`); `NEEDS FIXES` if `P0 == 0` and (`P1 >= 1` or `score < 85`); `SHIP READY` if `P0 == 0`, `P1 == 0`, all active gates green, and `score >= 85`.*
+*Scoring formula: P0 = −15, P1 = −5, P2 = −2, P3 = −0.5 (max −3 per pillar), floored at `0` per pillar. Hard invariants: `BLOCKED` if `P0 >= 1`, live secret found, or build/typecheck/tests fail (`score <= 69`); `NEEDS FIXES` if `P0 == 0` and (`P1 >= 1` or any non-critical gate fails [`lint`/`deps`/`runtime`] or `score < 85`); `SHIP READY` if `P0 == 0`, `P1 == 0`, all active gates green, and `score >= 85`.*
+
+---
+
+## 1.5 Crown-Jewel, Invariant & Audit Coverage Ledger
+
+- **Crown Jewels & Trust Boundaries:** `<e.g., Vault balances, session/JWT keys, tenant PII, admin IPC; boundaries: Unauth -> Auth -> Cross-Tenant -> Webhook/Cron -> Admin/Signer>`
+- **Core Invariants & Contract Parity Verified:** `<e.g., (1) aggregate == sum(ledger_entries); (2) directional rounding favors solvency; (3) legal state-machine transitions only; (4) Cross-Layer Contract Parity: Client Type/Form <-> API DTO/Validator <-> Service/ORM <-> DB Schema/Migration>`
+- **Entrypoints Audited:** `<X / Y mutating and private-read/export entrypoints inspected (HTTP/GraphQL queries & mutations/RPC/Server Actions/workers/contracts)>`
+- **Triaged-Safe Scanner Leads:** `<N verified non-exploitable / by-design scanner leads logged in gates.json triagedSafe>`
+- **Challenger Refutes / Downgrades:** `<N candidate findings retracted or downgraded by Skeptic Refute Pass + ALWAYS REJECTED calibration (cite rule/file or "None")>`
+- **Untouched / Deferred Surfaces:** `<Any uninspected modules/jobs or unexecuted live flows and exact reason>`
 
 ---
 
@@ -50,7 +61,7 @@ Every row must reflect an actually executed command. Any gate not executed MUST 
 
 ## 3. Prioritized Findings (`P0 → P3`)
 
-Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links render cleanly across GitHub PRs, Markdown viewers, and SARIF. Never include unredacted secret values.
+Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links render cleanly across GitHub PRs, Markdown viewers, and SARIF. Never include unredacted secret values. P0/P1 findings MUST include a deterministic trace and pass Control-Test (never speculative `"could/might/possibly"` claims).
 
 ### P0 — Release Blockers
 *(Write `None detected.` if zero P0 issues remain.)*
@@ -58,14 +69,16 @@ Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links rende
 #### `[P0-01]` <Concise Issue Title>
 - **Location:** [`src/path/to/file.ts#L10-L25`](src/path/to/file.ts#L10-L25)
 - **Standard / Rule:** `<e.g., OWASP A01:2021 / CWE-862 / WCAG 2.4.11 / rule-id>`
+- **Exploit / Failure Trace & Control-Test:** `<Actor -> Input/Sequence -> file:line -> Concrete Impact; verified against upstream guards, types, DB constraints, and intended design>`
 - **Evidence & Impact:** <Exact code, symbol, or runtime output and concrete user/security/operational impact>
-- **Recommended Fix:** <Specific, surgical code or configuration change>
+- **Recommended Fix:** <Specific, surgical code or configuration change at the canonical trust boundary>
 
 ### P1 — High Priority
 
 #### `[P1-01]` <Concise Issue Title>
 - **Location:** [`src/path/to/file.tsx#L40-L62`](src/path/to/file.tsx#L40-L62)
 - **Standard / Rule:** `<e.g., WCAG 1.4.3 / OWASP LLM10:2025 / rule-id>`
+- **Exploit / Failure Trace & Control-Test:** `<Actor -> Input/Sequence -> file:line -> Concrete Impact; verified against upstream guards and intended design>`
 - **Evidence & Impact:** <Exact verified evidence>
 - **Recommended Fix:** <Specific surgical fix>
 

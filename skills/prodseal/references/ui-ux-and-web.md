@@ -53,6 +53,15 @@ Every async screen, data view, widget, and form must implement all seven states:
    - Zero native `<select>` elements inside custom popovers/datepickers; modals trap focus, close on `Escape`, restore focus, and release scroll lock on unmount.
 7. **Not-found, settings 1:1 & zero-404 asset discipline:** Custom `404` page and error boundary (`error.tsx`, `ErrorBoundary`). Map every setting 1:1 to one canonical control (no duplicate settings cards), replace `DELETE`+`POST` edit chains with atomic `PATCH`, and use committed HTTP-200 status manifests (e.g. `status.json`) for optional client/vendor bundles so missing optional assets never emit console `404` noise.
 
+### Frontend Async State, API Contract & Race Bugs
+- **HTTP-200 soft-error payloads:** Never rely solely on `response.ok` or HTTP `200` status when an API returns structured soft-failure envelopes (`{ ok: false, recorded: false, partial: true, error, warning }`). Inspect envelope flags explicitly and surface inline error/partial-warning banners instead of rendering false green success states.
+- **Conservative fail-closed UI:** While authentication session, role/entitlements, billing tier, or environment flags are still loading or failed to resolve, render conservative fail-closed placeholders—never flash privileged admin/paid actions or assume default-allowed access.
+- **Sign-out query-cache & mutation reset races:** On logout, tenant switch, or account switch, cancel in-flight fetches (`AbortController` / `queryClient.cancelQueries()`), clear client query caches (TanStack Query, SWR, Apollo, Redux) and optimistic mutation queues, and clear cross-tab storage mirrors before routing so User A's cached records never flash for User B.
+- **Out-of-order stale response races on filter/search/tab switches:** Rapid filter, search-as-you-type, pagination, or tab switches frequently resolve slower earlier responses after newer ones, overwriting current view state. Cancel superseded fetches via `AbortController` (`signal` passed to `fetch` / query clients) or guard state commits with a monotonic request sequence ID / active query key check.
+- **StrictMode double-init ref cleanup & stale timers:** Every `useEffect` initializing `setTimeout`, `setInterval`, polling loops, WebSockets, or active-request `useRef` guards MUST clear timers/sockets AND reset the active/lock ref in its cleanup function so React StrictMode double-mounts never wedge loading states or spawn duplicate pollers.
+- **`null` vs `0` vs `-0` filter & formatter traps:** Never guard numeric fields, offsets, prices, or percentages with truthy checks (`if (val)`) that drop valid `0` values (`val !== null && val !== undefined`). Normalize signed zero (`Object.is(n, -0) ? 0 : n`) before formatting so UI never renders `-$0.00` or `-0.00%`.
+- **Optimistic rollback on failed `PATCH`:** Snapshot previous cache/entity state in `onMutate`, restore it deterministically inside `onError` with a visible recovery notice, and invalidate canonical server queries in `onSettled`.
+
 ---
 
 ## 4. Accessibility (`WCAG 2.2 Level AA`)
@@ -69,7 +78,7 @@ Map every accessibility finding to its WCAG 2.2 criterion:
 | **`2.4.11` Focus Not Obscured** | Sticky headers, bottom bars, banners, and FABs never completely cover focused controls or primary CTAs. |
 | **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`) and **`>= 48×48px`** on POS/kiosk touch surfaces, counting enclosing `<label>` hit areas for checkboxes/radios. |
 | **`3.1.1` Language of Page** | Valid `<html lang="...">` matching primary page language; `lang` attribute on inline foreign-language passages where relevant. |
-| **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>`; `aria-label` on icon-only buttons; valid `aria-labelledby` targets (no dangling IDs); no duplicate `id` attributes; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
+| **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>` (`nonSemanticClickables`); never put focusable controls inside `aria-hidden="true"` subtrees (`ariaHiddenFocusable`); `aria-label` on icon-only buttons; valid `aria-labelledby` targets; no duplicate `id`s; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
 
 ---
 
@@ -91,3 +100,16 @@ Verify via `npx prodseal dom-audit <url>` (buffered `PerformanceObserver` entrie
 - Unique `<title>` and `<meta name="description">` per route; canonical `<link rel="canonical">`.
 - Complete OpenGraph (`og:title`, `og:description`, `og:image`, `og:type`, `og:url`) and Twitter/X Card tags (`twitter:card`, `twitter:image`).
 - Valid `robots.txt`, XML `sitemap.xml`, favicon + Apple touch icon + web app manifest, and structured JSON-LD (`Organization`, `SoftwareApplication`, `Product`/`Offer`, `Article`, `BreadcrumbList`) validated against schema.org.
+
+---
+
+## 6. Client DOM Security, Focus Integrity & Edge Caching
+
+- **`postMessage` strict origin verification (`CWE-346`):** Every `window.addEventListener("message", ...)` handler MUST check `event.origin === expectedOrigin` against an explicit origin allowlist (never `origin.includes(...)` or `startsWith(...)` without origin parsing) and validate payload structure before acting. Never pass `"*"` as `targetOrigin` when dispatching tokens, auth state, or private data (`postmessage-wildcard-target`).
+- **Third-party CDN script SRI & CSP (`CWE-353`):** Pin external CDN scripts (`cdn.*`, `unpkg.com`, `jsdelivr.net`, `cdnjs.cloudflare.com`) to immutable version URLs with `integrity="sha384-..."` Subresource Integrity and `crossorigin="anonymous"` (`external-script-missing-sri`). Enforce a Content-Security-Policy free of `'unsafe-eval'`, wildcard `script-src *`, or broad `script-src https:` (`csp-unsafe-eval-or-wildcard-script`).
+- **Runtime security & focus probe checks (`dom-audit-probe.js`):**
+  - Zero `aria-hidden="true"` ancestors containing focusable controls (`ariaHiddenFocusable` — use `inert` + `hidden` on inactive drawers/slides instead).
+  - Zero non-semantic clickable `<div>`/`<span>` (`onclick`, `data-clickable`, or `tabindex >= 0` lacking an interactive ARIA `role`; prefer native `<button>`/`<a>`).
+  - Zero mixed-content `http://` scripts, styles, iframes, or media on `https://` pages, and explicit `autocomplete` attributes (`current-password` / `new-password`) on visible password inputs (`securitySignals`).
+- **CDN Web Cache Deception & unkeyed header reflection:** Verify CDN/reverse-proxy cache rules never match dynamic or authenticated SSR handlers solely because a request ends in a static extension (e.g. `/account/profile/nonexistent.css` or `/settings.js` returning user HTML cached publicly). Ensure authenticated responses emit `Cache-Control: private, no-store` and strip/ignore unkeyed headers (`X-Forwarded-Host`, `X-Original-URL`, `X-Rewrite-URL`) when building canonical links, redirects, or asset URLs.
+

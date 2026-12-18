@@ -4,6 +4,8 @@
  * severity, scoring pillar, and OWASP / CWE / WCAG standards metadata.
  */
 
+import crypto from "node:crypto";
+
 export const BUCKETS = Object.freeze([
   "secrets_and_env",
   "gate_bypasses",
@@ -37,15 +39,18 @@ export const CODE_EXTS = new Set([
   ".py", ".go", ".rs", ".kt", ".kts", ".java", ".swift", ".rb", ".php", ".cs",
   ".css", ".scss", ".html", ".sql", ".prisma", ".tf", ".tfvars",
   ".sh", ".bash", ".zsh", ".ps1", ".xml", ".plist", ".xaml", ".csproj",
+  ".sol", ".vy", ".move", ".graphql", ".gql", ".proto",
 ]);
 
 export const JS_LIKE_EXTS = new Set([
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro",
   ".java", ".kt", ".kts", ".cs", ".go", ".rs", ".swift", ".php", ".css", ".scss",
+  ".sol", ".move", ".proto",
 ]);
 
 export const HASH_COMMENT_EXTS = new Set([
   ".py", ".rb", ".sh", ".bash", ".zsh", ".ps1", ".yml", ".yaml", ".toml", ".tf", ".tfvars",
+  ".vy", ".graphql", ".gql",
 ]);
 
 export const UI_EXTS = new Set([".tsx", ".jsx", ".vue", ".svelte", ".astro", ".css", ".scss", ".html"]);
@@ -160,6 +165,27 @@ export const RULES_CATALOG = Object.freeze([
   defineRule("hardcoded-secret-assignment", "secrets_and_env", "P0", "security_data_reliability",
     "Hardcoded secret literal assigned in source code", { owasp: "A02:2021", cwe: "CWE-798" },
     "Rotate the credential and read it from process.env or a managed secret store."),
+  defineRule("telegram-bot-token", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded Telegram Bot API token detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Revoke the bot token via @BotFather and inject TELEGRAM_BOT_TOKEN from runtime secrets."),
+  defineRule("discord-webhook-url", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded Discord incoming webhook URL detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Delete and regenerate the Discord webhook URL and supply it via server environment variables."),
+  defineRule("openrouter-api-key", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded OpenRouter API key detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Revoke the OpenRouter key in dashboard settings and load it from server environment secrets."),
+  defineRule("cloudflare-api-token", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded Cloudflare API token detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Roll the Cloudflare API token and inject it exclusively via CI or server-side secret configuration."),
+  defineRule("digitalocean-access-token", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded DigitalOcean access token detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Revoke the DigitalOcean token in the control panel and load credentials from a secret store."),
+  defineRule("vault-or-age-secret-key", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded HashiCorp Vault token or age secret key detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Revoke the Vault token or rotate the age identity key and keep secret keys outside the repository."),
+  defineRule("crypto-private-key-hex", "secrets_and_env", "P0", "security_data_reliability",
+    "Hardcoded 32-byte hexadecimal cryptographic private key detected", { owasp: "A02:2021", cwe: "CWE-798" },
+    "Remove the hardcoded signing key, sweep/rotate affected accounts, and use an HSM, KMS, or runtime secret store."),
 
   // 2. gate_bypasses
   defineRule("ignore-build-errors", "gate_bypasses", "P1", "build_types_tests",
@@ -194,7 +220,7 @@ export const RULES_CATALOG = Object.freeze([
   defineRule("shell-exec-sink", "security_sinks", "P0", "security_data_reliability",
     "Shell command execution sink (exec / shell=True / os.system)", { owasp: "A03:2021", cwe: "CWE-78" },
     "Use argument-array APIs (execFile/spawn with shell: false, subprocess.run([...], shell=False))."),
-  defineRule("wildcard-cors", "security_sinks", "P1", "security_data_reliability",
+  defineRule("wildcard-cors", "security_sinks", "P2", "security_data_reliability",
     "Permissive wildcard CORS origin (*)", { owasp: "A05:2021", cwe: "CWE-942" },
     "Restrict Access-Control-Allow-Origin to an explicit allowlist of trusted origins."),
   defineRule("python-unsafe-deserialization", "security_sinks", "P0", "security_data_reliability",
@@ -230,6 +256,48 @@ export const RULES_CATALOG = Object.freeze([
   defineRule("electron-mobile-insecure-config", "security_sinks", "P0", "domain_excellence",
     "Insecure Electron or mobile transport/isolation setting", { owasp: "A05:2021", cwe: "CWE-16" },
     "Enable contextIsolation, disable nodeIntegration, and enforce HTTPS/TLS transport security."),
+  defineRule("jwt-weak-or-unverified", "security_sinks", "P0", "security_data_reliability",
+    "JWT verification allows alg none, disabled signature verification, or mixed RS/HS algorithms", { owasp: "A07:2021", cwe: "CWE-347" },
+    "Pin JWT verification to an explicit single-family algorithm list and never disable signature verification."),
+  defineRule("polyglot-unsafe-deserialization", "security_sinks", "P0", "security_data_reliability",
+    "Unsafe native deserialization sink across Java, C#, PHP, Ruby, or Node.js", { owasp: "A08:2021", cwe: "CWE-502" },
+    "Replace unsafe object deserializers with strict schema-validated JSON or protobuf parsers."),
+  defineRule("xxe-external-entities-enabled", "security_sinks", "P0", "security_data_reliability",
+    "XML parser enables external entity resolution or permits DOCTYPE declarations", { owasp: "A05:2021", cwe: "CWE-611" },
+    "Disable DOCTYPE declarations and external entity/DTD resolution in XML parser configuration."),
+  defineRule("ssti-dynamic-template-compile", "security_sinks", "P0", "security_data_reliability",
+    "Server-side template compiled directly from untrusted request input", { owasp: "A03:2021", cwe: "CWE-1336" },
+    "Render precompiled static templates and pass user values strictly as escaped template context data."),
+  defineRule("nosql-operator-or-where-injection", "security_sinks", "P0", "security_data_reliability",
+    "NoSQL $where operator or unsanitized request object passed to database query", { owasp: "A03:2021", cwe: "CWE-943" },
+    "Validate and pick explicit primitive query fields via schema validation and avoid $where operators."),
+  defineRule("mass-assignment-or-proto-pollution", "security_sinks", "P1", "security_data_reliability",
+    "Unfiltered request input passed to ORM mass assignment or prototype mutation", { owasp: "A01:2021", cwe: "CWE-915" },
+    "Explicitly allowlist mutable fields via DTOs or validation schemas and avoid Object.setPrototypeOf on request data."),
+  defineRule("php-loose-security-comparison", "security_sinks", "P0", "security_data_reliability",
+    "PHP loose comparison operator used on security-sensitive token, hash, or credential", { owasp: "A07:2021", cwe: "CWE-697" },
+    "Use strict identity operators (=== / !==) or hash_equals() for security comparisons in PHP."),
+  defineRule("timing-unsafe-secret-comparison", "security_sinks", "P1", "security_data_reliability",
+    "Non-constant-time comparison or unguarded-length timingSafeEqual on secret or signature", { owasp: "A02:2021", cwe: "CWE-208" },
+    "Verify equal byte lengths before calling timingSafeEqual() instead of direct equality operators."),
+  defineRule("cors-credentials-origin-reflection", "security_sinks", "P0", "security_data_reliability",
+    "CORS configuration reflects untrusted request Origin or pairs permissive origin with credentials", { owasp: "A05:2021", cwe: "CWE-942" },
+    "Check request Origin against an explicit trusted allowlist before echoing CORS headers or enabling credentials."),
+  defineRule("postmessage-wildcard-target", "security_sinks", "P1", "security_data_reliability",
+    "Cross-window postMessage call specifies wildcard target origin", { owasp: "A01:2021", cwe: "CWE-346" },
+    "Pass an explicit targetOrigin URL rather than a wildcard when sending sensitive data with postMessage()."),
+  defineRule("csp-unsafe-eval-or-wildcard-script", "security_sinks", "P1", "security_data_reliability",
+    "Content Security Policy allows unsafe evaluation or wildcard/broad scheme script sources", { owasp: "A05:2021", cwe: "CWE-693" },
+    "Remove unsafe-eval and wildcard or broad scheme script-src entries and enforce strict nonces or hashes."),
+  defineRule("unverified-remote-pipe-exec", "security_sinks", "P1", "domain_excellence",
+    "Remote script downloaded and piped directly to a shell interpreter without verification", { owasp: "A08:2021", cwe: "CWE-829" },
+    "Download artifacts to disk, verify cryptographic checksums or signatures, and then execute."),
+  defineRule("ledger-or-contract-safety-trap", "security_sinks", "P1", "domain_excellence",
+    "On-chain or ledger safety trap (tx.origin auth, zero slippage floor, or block-timestamp deadline)", { owasp: "A04:2021", cwe: "CWE-682" },
+    "Use msg.sender instead of tx.origin, enforce non-zero caller slippage bounds, and use off-chain expiry deadlines."),
+  defineRule("external-script-missing-sri", "security_sinks", "P2", "domain_excellence",
+    "External CDN script tag lacks Subresource Integrity verification", { owasp: "A08:2021", cwe: "CWE-353" },
+    "Pin third-party CDN scripts to immutable versions and specify integrity and crossorigin attributes."),
 
   // 4. placeholders_and_slop
   defineRule("placeholder-copy", "placeholders_and_slop", "P1", "copy_slop_brand",
@@ -286,6 +354,9 @@ export const RULES_CATALOG = Object.freeze([
   defineRule("go-default-http-no-timeout", "architecture_hygiene", "P2", "security_data_reliability",
     "Go default http.Get/Post/Do call has no request timeout", { owasp: "A05:2021", cwe: "CWE-400" },
     "Use a dedicated &http.Client{Timeout: ...} or http.NewRequestWithContext with a deadline."),
+  defineRule("predictable-temp-file-path", "architecture_hygiene", "P2", "security_data_reliability",
+    "Hardcoded temporary file path risks symlink attacks or concurrent collisions", { owasp: "A01:2021", cwe: "CWE-377" },
+    "Allocate unique temporary paths via os.tmpdir() with mkdtempSync/CreateTemp rather than fixed paths."),
   defineRule("mutating-lint-script", "gate_bypasses", "P1", "build_types_tests",
     "Lint script mutates source files via --fix or --write during verification", { cwe: "CWE-710" },
     "Remove --fix/--write from read-only lint scripts and keep auto-fixing under a separate lint:fix script."),
@@ -340,7 +411,8 @@ export const SECRET_SPAN_PATTERNS = Object.freeze([
   { id: "gcp-service-account-key", re: /"private_key_id"\s*:\s*"[0-9a-f]{32,}"/g },
   { id: "google-api-key", re: /\bAIza[0-9A-Za-z_-]{32,}\b/g },
   { id: "anthropic-api-key", re: /\bsk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,}\b/g },
-  { id: "openai-api-key", re: /\bsk-(?:proj-|svcacct-|admin-)?(?!ant-)[A-Za-z0-9_-]{20,}\b/g },
+  { id: "openrouter-api-key", re: /\bsk-or-v1-[a-f0-9]{64}\b/g },
+  { id: "openai-api-key", re: /\bsk-(?:proj-|svcacct-|admin-)?(?!ant-|or-v1-)[A-Za-z0-9_-]{20,}\b/g },
   { id: "stripe-secret-key", re: /\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b/g },
   { id: "stripe-webhook-secret", re: /\bwhsec_[0-9A-Za-z]{20,}\b/g },
   { id: "github-fine-grained-pat", re: /\bgithub_pat_[A-Za-z0-9_]{22,}\b/g },
@@ -348,6 +420,11 @@ export const SECRET_SPAN_PATTERNS = Object.freeze([
   { id: "gitlab-token", re: /\bglpat-[0-9A-Za-z_-]{20,}\b/g },
   { id: "slack-token", re: /\bxox[baprs]-[0-9A-Za-z-]{18,}\b/g },
   { id: "slack-webhook-url", re: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{8,}\/B[A-Z0-9]{8,}\/[A-Za-z0-9]{20,}/g },
+  { id: "telegram-bot-token", re: /\b\d{8,10}:AA[A-Za-z0-9_-]{31,36}\b/g },
+  { id: "discord-webhook-url", re: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,}/g },
+  { id: "cloudflare-api-token", re: /\bcfut_[A-Za-z0-9_-]{32,}\b/g },
+  { id: "digitalocean-access-token", re: /\bdo[po]_v1_[a-f0-9]{64}\b/g },
+  { id: "vault-or-age-secret-key", re: /\bhvs\.[A-Za-z0-9_-]{24,}\b|\bAGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUUA7L]{58}\b/g },
   { id: "npm-access-token", re: /\bnpm_[A-Za-z0-9]{30,}\b/g },
   { id: "pypi-api-token", re: /\bpypi-[A-Za-z0-9_-]{32,}\b/g },
   { id: "huggingface-token", re: /\bhf_[A-Za-z0-9]{24,}\b/g },
@@ -367,8 +444,13 @@ export const SECRET_SPAN_PATTERNS = Object.freeze([
     preserveMatchInRedacted: true,
   },
   {
+    id: "crypto-private-key-hex",
+    re: /['"]?\b(?:[A-Za-z0-9_]*(?:private_?key|priv_?key|signing_?key|deployer_?key)|fromPrivateKey|Account\.from_key|new\s+Wallet)['"]?\s*[:=(]\s*(['"`]?)((?:0x)?[0-9a-fA-F]{64})\1/gi,
+    isHexPrivateKey: true,
+  },
+  {
     id: "hardcoded-secret-assignment",
-    re: /\b(?:api_?key|secret_?key|private_?key|auth_?token|client_?secret|db_?password|database_?password|webhook_?secret|signing_?secret)\s*[:=]\s*(['"`])([A-Za-z0-9/+=_!@#$%^&*.-]{16,})\1/gi,
+    re: /\b[A-Za-z0-9_]*(?:api_?key|secret_?key|private_?key|priv_?key|signing_?key|auth_?token|client_?secret|db_?password|database_?password|webhook_?secret|signing_?secret|bot_?token|access_?token|refresh_?token|bearer_?token|session_?secret|cookie_?secret|encryption_?key|master_?(?:key|password))\s*[:=]\s*(['"`])([A-Za-z0-9/+=_!@#$%^&*.-]{16,})\1/gi,
     isAssignment: true,
   },
 ]);
@@ -392,6 +474,12 @@ export const CODE_SECURITY_SINKS = Object.freeze([
   { id: "python-unsafe-deserialization", re: /\bpickle\.loads?\s*\(|\byaml\.load\s*\((?![^)]*SafeLoader)/ },
   { id: "tls-verification-disabled", re: /\bInsecureSkipVerify\s*:\s*true\b|\brejectUnauthorized\s*:\s*false\b|\bverify\s*=\s*False\b|\bNODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/ },
   { id: "electron-mobile-insecure-config", re: /\bnodeIntegration\s*:\s*true\b|\bcontextIsolation\s*:\s*false\b/ },
+  { id: "polyglot-unsafe-deserialization", re: /\bnew\s+(?:ObjectInputStream|XMLDecoder|BinaryFormatter|NetDataContractSerializer)\s*\(|\bTypeNameHandling\.(?:All|Auto|Objects|Arrays)\b|\bMarshal\.load\s*\(/ },
+  { id: "xxe-external-entities-enabled", re: /\bresolve_entities\s*=\s*True\b|\bLIBXML_NOENT\b|\bnew\s+XmlUrlResolver\s*\(/ },
+  { id: "ssti-dynamic-template-compile", re: /\bTemplate\s*\(\s*(?:request|req)\.|->createTemplate\s*\(\s*\$|\b(?:[Ee][Jj][Ss]|[Pp]ug|[Hh]andlebars)\.compile\s*\(\s*req\.(?:body|query|params)\b/ },
+  { id: "nosql-operator-or-where-injection", re: /\.(?:find|findOne|findOneAndUpdate|findOneAndDelete|updateMany|deleteMany)\s*\(\s*req\.(?:body|query)\b(?!\.)/ },
+  { id: "mass-assignment-or-proto-pollution", re: /\bObject\.setPrototypeOf\s*\([^,\n]+,\s*req\./ },
+  { id: "timing-unsafe-secret-comparison", re: /\b(?:expectedSig(?:nature)?|computedHmac|expectedHmac|webhookSig(?:nature)?|expectedDigest)\b[^\n;=!]{0,120}(?:===?|!==?)[^\n;]{0,120}(?:req|request)\.headers\b|\b(?:req|request)\.headers\b[^\n;=!]{0,120}(?:===?|!==?)[^\n;]{0,120}\b(?:expectedSig(?:nature)?|computedHmac|expectedHmac|webhookSig(?:nature)?|expectedDigest)\b/i },
 ]);
 
 export const RAW_SECURITY_SINKS = Object.freeze([
@@ -438,32 +526,244 @@ export const TERRAFORM_INSECURE_RE =
 export const PLACEHOLDER_VALUE_RE =
   /^(?:|your[_-].*|change[_-]?me|replace[_-]?me|example[_-]?.*|placeholder.*|dummy.*|sample.*|test[_-]?(?:key|token|secret|pass(?:word)?)|redacted.*|<[^>]+>|\$\{[^}]+\}|\{\{[^}]+\}\}|x{4,}|\*{4,}|0{6,}|123456.*|password|secret|token|null|undefined|none|todo|fixme)$/i;
 
+const AWS_DOC_EXAMPLE_KEY = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+const STRUCTURED_LIVE_PREFIX_RE =
+  /^(?:sk_live_|rk_live_|sk-(?:proj|svcacct|admin|ant|or-v1)-|AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|do[po]?_v1_|cfut_|hvs\.|AGE-SECRET-KEY-1|whsec_|npm_|pypi-|shpat_|sbp_|AIza|SG\.|gsk_|hf_|xox[baprs]-)/i;
+const WHOLE_PLACEHOLDER_BODY_RE =
+  /^(?:your(?:[_-][a-z0-9]+)*|change[_-]?me(?:[_-][a-z0-9]+)*|replace[_-]?me(?:[_-][a-z0-9]+)*|placeholder(?:[_-][a-z0-9]+)*|dummy(?:[_-][a-z0-9]+)*|sample(?:[_-][a-z0-9]+)*|redacted(?:[_-][a-z0-9]+)*|x{4,}|\*{4,}|0{6,})$/i;
+
 export function isPlaceholderSecretValue(value) {
   const trimmed = String(value || "").trim().replace(/^['"`]|['"`]$/g, "");
-  if (!trimmed) return true;
-  if (PLACEHOLDER_VALUE_RE.test(trimmed)) return true;
-  if (/^(?:xxx+|yyy+|zzz+|\.\.\.|___+)$/i.test(trimmed)) return true;
+  if (!trimmed || trimmed === AWS_DOC_EXAMPLE_KEY) return true;
+  if (PLACEHOLDER_VALUE_RE.test(trimmed) || /^(?:xxx+|yyy+|zzz+|\.\.\.|___+)$/i.test(trimmed)) return true;
   if (/^<.*>$/.test(trimmed) || /^\$\{.*\}$/.test(trimmed) || /^\{\{.*\}\}$/.test(trimmed)) return true;
-  if (/\b(?:YOUR|CHANGE_ME|REPLACE_ME|EXAMPLE|PLACEHOLDER|DUMMY|REDACTED)\b/i.test(trimmed)) return true;
-  return false;
+  if (STRUCTURED_LIVE_PREFIX_RE.test(trimmed)) {
+    const prefix = STRUCTURED_LIVE_PREFIX_RE.exec(trimmed)[0];
+    return WHOLE_PLACEHOLDER_BODY_RE.test(trimmed.slice(prefix.length));
+  }
+  const hasMixedCaseAndDigit = /[A-Z]/.test(trimmed) && /[a-z]/.test(trimmed) && /[0-9]/.test(trimmed);
+  if (hasMixedCaseAndDigit) return false;
+  if (/\b(?:YOUR|CHANGE_ME|REPLACE_ME|PLACEHOLDER|REDACTED)\b/i.test(trimmed)) return true;
+  return /^(?:[a-z0-9]+[_-])*(?:example|dummy)(?:[_-][a-z0-9]+)*$/i.test(trimmed);
 }
 
 function isDbUrlPlaceholder(user, pass) {
   return (
     isPlaceholderSecretValue(pass) ||
-    (/^(?:user|postgres|test|dev|local)$/i.test(user) &&
-      /^(?:pass(?:word)?|test|postgres|secret|hidden|dummy)$/i.test(pass))
+    (/^(?:user|postgres|test|dev|local)$/i.test(user) && /^(?:pass(?:word)?|test|postgres|secret|hidden|dummy)$/i.test(pass))
   );
 }
 
-function isPemValidatorRegex(line) {
+const HEX_PRIVATE_KEY_NEGATIVE_SNAKE_RE =
+  /(?:^|_|[^A-Za-z0-9])(?:slot|hash|tx_?hash|block_?hash|root|merkle|topic|digest|sha256|sha3|keccak(?:256)?|checksum|bytecode|selector|domain_?separator)(?:$|_|[^A-Za-z0-9])/i;
+const HEX_PRIVATE_KEY_NEGATIVE_CAMEL_RE =
+  /(?<=[a-z0-9])(?:Slot|Hash|TxHash|BlockHash|Root|Merkle|Topic|Digest|Sha256|Sha3|Keccak(?:256)?|Checksum|Bytecode|Selector|DomainSeparator)(?:$|_|[^A-Za-z0-9]|[A-Z])/;
+
+// SHA-256 digests of lowercase 64-hex public constants (secp256k1 p/n/Gx/Gy & EIP-1967 slots).
+const PUBLIC_CRYPTO_CONST_SHA256 = new Set([
+  "6cf06cd693cc4ab8b3f2fd07529136e4947aba7370c18289c78ee9a2701e22b4",
+  "172ad68e91f67f225bddad90cb9d9a0fb599e707d42276a3247de409c05206be",
+  "3bbf994391228ab5ae370507fac1c6777b5bf2ec8db1a792c44e5b1a7ec3dbee",
+  "22d81d40e931bec6221c44b83a25d9462620b485cf494dd0080bc2b6956c9dfd",
+  "e49cead8d3ea86231353a8a58044e6adc212f7aa912453bbb6fc3f109eb42b8b",
+  "f6de691bae2a65c02b1b05e52706309eab25692e92b24d9d868f819b3d1c8487",
+]);
+
+const HARDHAT_DEV_KEY0_SHA256 = "bc1a50966c9e6486bc4ebf880b51611a2a97fcb8e7a6976e9b81a9e3e8ca0e3c";
+
+function skipQuotedSpan(s, start) {
+  const q = s[start];
+  let i = start + 1;
+  while (i < s.length && s[i] !== q) i += s[i] === "\\" && i + 1 < s.length ? 2 : 1;
+  return i < s.length && s[i] === q ? i + 1 : i;
+}
+
+function blankCommentsPreserveOffsets(line) {
   const s = String(line || "");
-  if (/[A-Za-z0-9+/]{32,}={0,2}/.test(s)) return false;
-  const hasRegexWrapper =
-    /\/[^/\n]*BEGIN[^/\n]*END[^/\n]*\//.test(s) ||
-    /\bnew\s+RegExp\s*\([^)]*BEGIN[^)]*END[^)]*\)/.test(s);
-  if (!hasRegexWrapper) return false;
-  return /(?:\[\\s\\S\]|\.\*|\.\+|\\s|\\r|\\n)/.test(s);
+  let out = "";
+  for (let i = 0; i < s.length; ) {
+    const ch = s[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const end = skipQuotedSpan(s, i);
+      out += s.slice(i, end);
+      i = end;
+    } else if ((ch === "/" && s[i + 1] === "/") || (ch === "#" && (i === 0 || /[\s;]/.test(s[i - 1])))) {
+      return out + " ".repeat(s.length - i);
+    } else if (ch === "/" && s[i + 1] === "*") {
+      const close = s.indexOf("*/", i + 2);
+      if (close === -1) return out + " ".repeat(s.length - i);
+      out += " ".repeat(close + 2 - i);
+      i = close + 2;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function isSuppressedHexPrivateKey(line, hexCandidate, isTestFile, lhsEndOffset = null) {
+  const stripped = blankCommentsPreserveOffsets(line);
+  const beforeHex = typeof lhsEndOffset === "number" && lhsEndOffset >= 0 ? stripped.slice(0, lhsEndOffset) : stripped;
+  const currentStmt = beforeHex.split(";").pop() || "";
+  if (HEX_PRIVATE_KEY_NEGATIVE_SNAKE_RE.test(currentStmt) || HEX_PRIVATE_KEY_NEGATIVE_CAMEL_RE.test(currentStmt)) return true;
+  const hex64 = String(hexCandidate || "").replace(/^0x/i, "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hex64)) return false;
+  if (/^([0-9a-f])\1{63}$/.test(hex64) || /^([0-9a-f]{2})\1{31}$/.test(hex64)) return true;
+  const digest = crypto.createHash("sha256").update(hex64).digest("hex");
+  return PUBLIC_CRYPTO_CONST_SHA256.has(digest) || Boolean(isTestFile && digest === HARDHAT_DEV_KEY0_SHA256);
+}
+
+function shannonEntropy(value) {
+  const s = String(value || "");
+  if (!s) return 0;
+  const counts = new Map();
+  for (const ch of s) counts.set(ch, (counts.get(ch) || 0) + 1);
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / s.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+
+const REGEX_META_IN_MATCH_RE = /\[0-9|\[A-Z|\[a-z|\{\d+(?:,\d*)?\}|\\[bBdDwWsS]|\(\?:|\.\+|\.\*|[\])]\+/;
+const REGEX_SYNTAX_IN_SPAN_RE = /(?:\[\\s\\S\]|\[0-9|\[A-Z|\[a-z|\[\\d|\[\\w|\[\\s|\{\d+|\(\?:|\\[bBdDwWsSnrtS]|[\])]\+|\.\*|\.\+)/;
+const REGEX_CTOR_PREFIX_RE =
+  /(?:^|[^A-Za-z0-9_$.])(?:new\s+RegExp|RegExp|re\.(?:compile|match|search|fullmatch|findall)|regexp\.(?:Must)?Compile)\s*\($/;
+const REGEX_PRECEDING_KW_FOR_SPAN = new Set(["return", "case", "throw", "in", "of", "typeof", "void", "delete", "match", "when"]);
+
+function findRegexDefinitionSpans(line) {
+  const s = String(line || "");
+  const spans = [];
+  let lastSig = "";
+  for (let i = 0; i < s.length; ) {
+    const ch = s[i];
+    if (ch === "/" && s[i + 1] === "/") break;
+    if (ch === "/" && s[i + 1] === "*") {
+      const end = s.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipQuotedSpan(s, i);
+      lastSig = "str";
+      continue;
+    }
+    if (ch === "/" && s[i + 1] !== "/" && s[i + 1] !== "*" && (lastSig === "" || "(=,:;[!&|?+{}\n~".includes(lastSig) || lastSig === "kw" || lastSig === "=>")) {
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < s.length) {
+        if (s[j] === "\\") { j += 2; continue; }
+        if (s[j] === "[") inClass = true;
+        else if (s[j] === "]") inClass = false;
+        else if (s[j] === "/" && !inClass) { closed = true; break; }
+        j += 1;
+      }
+      if (closed) {
+        let end = j + 1;
+        while (end < s.length && /[gimsuyd]/i.test(s[end])) end += 1;
+        spans.push({ start: i, end, text: s.slice(i, end) });
+        i = end;
+        lastSig = "re";
+        continue;
+      }
+      lastSig = "/";
+      i += 1;
+      continue;
+    }
+    if (ch === "=" && s[i + 1] === ">") { lastSig = "=>"; i += 2; continue; }
+    if (ch === "(") {
+      if (REGEX_CTOR_PREFIX_RE.test(s.slice(Math.max(0, i - 48), i + 1))) {
+        let k = i + 1;
+        let depth = 1;
+        const arg1Start = k;
+        let arg1End = -1;
+        while (k < s.length && depth > 0) {
+          const c = s[k];
+          if (c === '"' || c === "'" || c === "`") { k = skipQuotedSpan(s, k); continue; }
+          if (c === "(") depth += 1;
+          else if (c === ")") { if (--depth === 0) { arg1End = k; break; } }
+          else if (c === "," && depth === 1) { arg1End = k; break; }
+          k += 1;
+        }
+        if (arg1End > arg1Start) spans.push({ start: arg1Start, end: arg1End, text: s.slice(arg1Start, arg1End) });
+      }
+      lastSig = "(";
+      i += 1;
+      continue;
+    }
+    if (!/\s/.test(ch)) {
+      if (/[A-Za-z0-9_$]/.test(ch)) {
+        const start = i;
+        while (i + 1 < s.length && /[A-Za-z0-9_$]/.test(s[i + 1])) i += 1;
+        lastSig = REGEX_PRECEDING_KW_FOR_SPAN.has(s.slice(start, i + 1)) ? "kw" : "id";
+      } else {
+        lastSig = ch;
+      }
+    }
+    i += 1;
+  }
+  return spans;
+}
+
+function isRealSecretInsideRegexSpan(fullMatch, spec) {
+  if (spec.isDbUrl || spec.isHexPrivateKey) return true;
+  if (STRUCTURED_LIVE_PREFIX_RE.test(fullMatch)) {
+    const prefix = STRUCTURED_LIVE_PREFIX_RE.exec(fullMatch)[0];
+    const body = fullMatch.slice(prefix.length);
+    return !(/^[a-z_-]+$/.test(body) || isMonotonicDummySequence(body) || isPlaceholderSecretValue(fullMatch));
+  }
+  return (
+    fullMatch.length >= 20 &&
+    shannonEntropy(fullMatch) >= 3.2 &&
+    /[0-9]/.test(fullMatch) &&
+    (/[a-z]/.test(fullMatch) || /[A-Z]/.test(fullMatch))
+  );
+}
+
+function isRegexPatternDefinition(line, fullMatch = "", matchStart = -1, spec = {}, spans = null) {
+  const s = String(line || "");
+  const m = String(fullMatch || "");
+  if (!m || matchStart < 0) return false;
+  const activeSpans = spans || findRegexDefinitionSpans(s);
+  const matchEnd = matchStart + m.length;
+  const coveringSpan = activeSpans.find((sp) => matchStart >= sp.start && matchEnd <= sp.end);
+  if (!coveringSpan || !REGEX_SYNTAX_IN_SPAN_RE.test(coveringSpan.text)) return false;
+  if (spec.id === "private-key-pem" || /PRIVATE\s+KEY/.test(m)) return !/[A-Za-z0-9+/]{32,}={0,2}/.test(s);
+  return REGEX_META_IN_MATCH_RE.test(m) ? true : !isRealSecretInsideRegexSpan(m, spec);
+}
+
+const LIVE_TOKEN_PREFIX_RE = /^(?:sk-(?:proj|svcacct|admin)-|(?:sk|rk)_live_)/i;
+const CYCLIC_MONOTONIC_SOURCES = [
+  "0123456789abcdef",
+  "1234567890abcdef",
+  "0123456789",
+  "9876543210",
+  "fedcba9876543210",
+  "abcdefghijklmnopqrstuvwxyz",
+];
+
+function isMonotonicDummySequence(body) {
+  const lower = String(body || "").toLowerCase();
+  if (lower.length < 8) return false;
+  return CYCLIC_MONOTONIC_SOURCES.some((base) => {
+    const repeated = base.repeat(Math.ceil((lower.length + base.length) / base.length));
+    return repeated.includes(lower);
+  });
+}
+
+function isSyntheticTestDummy(value) {
+  const raw = String(value || "").trim();
+  if (!raw || LIVE_TOKEN_PREFIX_RE.test(raw)) return false;
+  if (/example|supersecret|placeholder|dummy|fake|mock/i.test(raw)) return true;
+  if (/^(?:sk-)?[a-z]+(?:[-_][a-z]+)*$/.test(raw)) return true;
+  const body = raw.replace(/^sk-/i, "");
+  if (isMonotonicDummySequence(body)) return true;
+  if (shannonEntropy(body) < 2.8) return true;
+  return false;
 }
 
 export function redactLineSecrets(rawLine, options = {}) {
@@ -473,14 +773,20 @@ export function redactLineSecrets(rawLine, options = {}) {
   const seenRules = new Set();
 
   for (const spec of SECRET_SPAN_PATTERNS) {
-    if (spec.id === "private-key-pem" && isPemValidatorRegex(rawLine)) {
-      continue;
-    }
     const re = new RegExp(spec.re.source, spec.re.flags);
     let hitOnRule = false;
+    let cachedSpans = null;
+    const currentLine = redacted;
 
-    redacted = redacted.replace(re, (...args) => {
+    redacted = currentLine.replace(re, (...args) => {
       const fullMatch = args[0];
+      const matchOffset = typeof args[args.length - 2] === "number" ? args[args.length - 2] : args[args.length - 3];
+      if (!spec.preserveMatchInRedacted) {
+        if (!cachedSpans) cachedSpans = findRegexDefinitionSpans(currentLine);
+        if (isRegexPatternDefinition(currentLine, fullMatch, matchOffset, spec, cachedSpans)) {
+          return fullMatch;
+        }
+      }
       if (spec.isDbUrl) {
         const user = args[1] || "";
         const pass = args[2] || "";
@@ -491,10 +797,24 @@ export function redactLineSecrets(rawLine, options = {}) {
         const proto = protoIdx !== -1 ? fullMatch.slice(0, protoIdx + 3) : "";
         return `${proto}[REDACTED:${spec.id}]@${hostPart}`;
       }
+      if (spec.isHexPrivateKey) {
+        const quote = args[1] || "";
+        const hexKey = args[2] || "";
+        const lhsEndOffset = matchOffset + fullMatch.length - hexKey.length - quote.length;
+        if (isSuppressedHexPrivateKey(currentLine, hexKey, isTestFile, lhsEndOffset)) return fullMatch;
+        hitOnRule = true;
+        const prefix = fullMatch.slice(0, fullMatch.length - hexKey.length - quote.length);
+        return `${prefix}[REDACTED:${spec.id}]${quote}`;
+      }
       if (spec.isAssignment) {
         const quote = args[1] || '"';
         const val = args[2] || "";
         if (isPlaceholderSecretValue(val)) return fullMatch;
+        const lhsEndOffset = matchOffset + fullMatch.length - val.length - quote.length;
+        if (/^(?:0x)?[0-9a-fA-F]{64}$/.test(val) && isSuppressedHexPrivateKey(currentLine, val, isTestFile, lhsEndOffset)) {
+          return fullMatch;
+        }
+        if (isTestFile && isSyntheticTestDummy(val)) return fullMatch;
         hitOnRule = true;
         const eqIdx = fullMatch.search(/[:=]/);
         const prefix = eqIdx !== -1 ? fullMatch.slice(0, eqIdx + 1) : "";
@@ -505,6 +825,7 @@ export function redactLineSecrets(rawLine, options = {}) {
         return fullMatch;
       }
       if (isPlaceholderSecretValue(fullMatch)) return fullMatch;
+      if (isTestFile && spec.id === "openai-api-key" && isSyntheticTestDummy(fullMatch)) return fullMatch;
       hitOnRule = true;
       return `[REDACTED:${spec.id}]`;
     });
@@ -633,20 +954,17 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   "return", "case", "throw", "in", "of", "typeof", "void", "delete",
 ]);
 
+function isIdentCode(c) {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+}
+
 export function stripJsLikeSource(content, ext) {
   const len = content.length;
-  const codeChars = [];
-  const commentChars = [];
-  const noRegexChars = [];
-  const catchChars = [];
+  const codeChunks = [];
+  const commentChunks = [];
+  const noRegexChunks = [];
+  const catchChunks = [];
   const allowRegex = /\.[cm]?[jt]sx?$|\.(vue|svelte|astro)$/.test(ext);
-
-  const push = (a, b, c, d) => {
-    codeChars.push(a);
-    commentChars.push(b);
-    noRegexChars.push(c);
-    catchChars.push(d);
-  };
 
   let i = 0;
   let lastSig = "";
@@ -656,67 +974,61 @@ export function stripJsLikeSource(content, ext) {
     const next = content[i + 1];
 
     if (ch === "\n") {
-      push("\n", "\n", "\n", "\n");
+      codeChunks.push("\n");
+      commentChunks.push("\n");
+      noRegexChunks.push("\n");
+      catchChunks.push("\n");
       i += 1;
       continue;
     }
 
     if (ch === "/" && next === "/") {
-      push(" ", "/", "/", " ");
-      push(" ", "/", "/", " ");
-      i += 2;
-      while (i < len && content[i] !== "\n") {
-        push(" ", content[i], content[i], " ");
-        i += 1;
-      }
+      const nl = content.indexOf("\n", i + 2);
+      const end = nl === -1 ? len : nl;
+      const blank = " ".repeat(end - i);
+      const slice = content.slice(i, end);
+      codeChunks.push(blank);
+      commentChunks.push(slice);
+      noRegexChunks.push(slice);
+      catchChunks.push(blank);
+      i = end;
       continue;
     }
 
     if (ch === "/" && next === "*") {
-      push(" ", "/", "/", " ");
-      push(" ", "*", "*", " ");
-      i += 2;
-      while (i < len && !(content[i] === "*" && content[i + 1] === "/")) {
-        const c = content[i];
-        if (c === "\n") push("\n", "\n", "\n", "\n");
-        else push(" ", c, c, " ");
-        i += 1;
-      }
-      if (i < len) {
-        push(" ", "*", "*", " ");
-        push(" ", "/", "/", " ");
-        i += 2;
-      }
+      const close = content.indexOf("*/", i + 2);
+      const end = close === -1 ? len : close + 2;
+      const slice = content.slice(i, end);
+      const blank = slice.includes("\n") ? slice.replace(/[^\n]/g, " ") : " ".repeat(end - i);
+      codeChunks.push(blank);
+      commentChunks.push(slice);
+      noRegexChunks.push(slice);
+      catchChunks.push(blank);
+      i = end;
       continue;
     }
 
     if (ch === '"' || ch === "'" || ch === "`") {
       const quote = ch;
-      push(" ", " ", quote, " ");
+      const start = i;
       i += 1;
       while (i < len && content[i] !== quote) {
-        const c = content[i];
-        if (c === "\\" && i + 1 < len) {
-          const esc = content[i + 1];
-          const nl = esc === "\n" ? "\n" : " ";
-          push(" ", " ", c, " ");
-          push(nl, nl, esc, nl);
+        if (content[i] === "\\" && i + 1 < len) {
           i += 2;
-          continue;
-        }
-        if (c === "\n") {
-          push("\n", "\n", "\n", "\n");
+        } else if (content[i] === "\n") {
           i += 1;
           if (quote !== "`") break;
-          continue;
+        } else {
+          i += 1;
         }
-        push(" ", " ", c, " ");
-        i += 1;
       }
-      if (i < len && content[i] === quote) {
-        push(" ", " ", quote, " ");
-        i += 1;
-      }
+      if (i < len && content[i] === quote) i += 1;
+      const slice = content.slice(start, i);
+      const blank = slice.includes("\n") ? slice.replace(/[^\n]/g, " ") : " ".repeat(i - start);
+      codeChunks.push(blank);
+      commentChunks.push(blank);
+      noRegexChunks.push(slice);
+      catchChunks.push(blank);
       lastSig = "str";
       continue;
     }
@@ -746,35 +1058,54 @@ export function stripJsLikeSource(content, ext) {
       }
       if (closed) {
         let end = j + 1;
-        while (end < len && /[a-z]/i.test(content[end])) end += 1;
-        for (let k = i; k < end; k += 1) push(" ", " ", " ", " ");
+        while (end < len) {
+          const fc = content.charCodeAt(end);
+          if ((fc >= 65 && fc <= 90) || (fc >= 97 && fc <= 122)) end += 1;
+          else break;
+        }
+        const blank = " ".repeat(end - i);
+        codeChunks.push(blank);
+        commentChunks.push(blank);
+        noRegexChunks.push(blank);
+        catchChunks.push(blank);
         i = end;
         lastSig = "re";
         continue;
       }
     }
 
-    push(ch, " ", ch, ch);
-    if (!/\s/.test(ch)) {
-      if (/[A-Za-z0-9_$]/.test(ch)) {
-        const start = i;
-        while (i + 1 < len && /[A-Za-z0-9_$]/.test(content[i + 1])) {
-          i += 1;
-          push(content[i], " ", content[i], content[i]);
-        }
-        lastSig = REGEX_PRECEDING_KEYWORDS.has(content.slice(start, i + 1)) ? "kw" : "id";
+    const runStart = i;
+    while (i < len) {
+      const cc = content.charCodeAt(i);
+      if (cc === 10 || cc === 34 || cc === 39 || cc === 96 || cc === 47) break;
+      if (isIdentCode(cc)) {
+        const idStart = i;
+        i += 1;
+        while (i < len && isIdentCode(content.charCodeAt(i))) i += 1;
+        lastSig = REGEX_PRECEDING_KEYWORDS.has(content.slice(idStart, i)) ? "kw" : "id";
       } else {
-        lastSig = ch;
+        if (cc !== 32 && cc !== 9 && cc !== 13 && cc !== 12 && cc !== 11) {
+          lastSig = content[i];
+        }
+        i += 1;
       }
     }
-    i += 1;
+    if (i === runStart) {
+      lastSig = ch;
+      i += 1;
+    }
+    const slice = content.slice(runStart, i);
+    codeChunks.push(slice);
+    commentChunks.push(" ".repeat(i - runStart));
+    noRegexChunks.push(slice);
+    catchChunks.push(slice);
   }
 
   return {
-    codeLines: codeChars.join("").split(/\r?\n/),
-    commentLines: commentChars.join("").split(/\r?\n/),
-    noRegexLines: noRegexChars.join("").split(/\r?\n/),
-    catchSearchText: catchChars.join(""),
+    codeLines: codeChunks.join("").split(/\r?\n/),
+    commentLines: commentChunks.join("").split(/\r?\n/),
+    noRegexLines: noRegexChunks.join("").split(/\r?\n/),
+    catchSearchText: catchChunks.join(""),
   };
 }
 

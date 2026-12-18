@@ -9,7 +9,9 @@ import {
   formatReport,
   scanRepo,
 } from "../skills/prodseal/scripts/preflight-scan.mjs";
+import { RULES_CATALOG, redactLineSecrets } from "../skills/prodseal/scripts/rules-catalog.mjs";
 import {
+  buildPublicCryptoTestFixtures,
   buildSyntheticSecrets,
   createTempRepo,
   removeTempDir,
@@ -534,6 +536,575 @@ describe("preflight-scan: v1.1 domain analyzers & false-positive precision", () 
       assert.equal(secLocs.includes("src/orders.test.mjs:L2"), true, "real DB password in test file must still be caught");
       const jsonOut = formatReport(report, "json");
       assert.equal(jsonOut.includes(secrets.dbPass), false, "real password must be redacted");
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+});
+
+describe("preflight-scan: v1.2 rules catalog, new secrets, FP immunity, polyglot sinks & multi-output CLI", () => {
+  it("exposes exactly 96 unique rules in RULES_CATALOG", () => {
+    assert.equal(RULES_CATALOG.length, 96);
+    const ids = new Set(RULES_CATALOG.map((r) => r.id));
+    assert.equal(ids.size, 96, "every rule ID in RULES_CATALOG must be unique");
+  });
+
+  it("detects all 7 new v1.2 secret patterns (prioritizing openrouter over openai) and redacts across all formats", () => {
+    const secrets = buildSyntheticSecrets();
+    const dir = createTempRepo("v12-new-secrets", {
+      "src/telegram.ts": `export const bot = "${secrets.telegramBotToken}";\n`,
+      "src/discord.ts": `export const hook = "${secrets.discordWebhookUrl}";\n`,
+      "src/openrouter.ts": `export const orKey = "${secrets.openrouterKey}";\n`,
+      "src/cloudflare.ts": `export const cfToken = "${secrets.cloudflareToken}";\n`,
+      "src/digitalocean.ts": `export const doToken = "${secrets.digitaloceanToken}";\n`,
+      "src/vault.ts": [
+        `export const vaultTok = "${secrets.vaultToken}";`,
+        `export const ageKey = "${secrets.ageSecretKey}";`,
+      ].join("\n"),
+      "src/signer.ts": `export const deployer_key = "${secrets.evmHexPrivateKey}";\n`,
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const secFindings = report.findings.secrets_and_env;
+      const firedRules = new Set(secFindings.map((f) => f.rule));
+
+      for (const expectedRule of [
+        "telegram-bot-token",
+        "discord-webhook-url",
+        "openrouter-api-key",
+        "cloudflare-api-token",
+        "digitalocean-access-token",
+        "vault-or-age-secret-key",
+        "crypto-private-key-hex",
+      ]) {
+        assert.ok(firedRules.has(expectedRule), `expected ${expectedRule} to fire`);
+      }
+
+      const openrouterFindings = secFindings.filter((f) => f.location.startsWith("src/openrouter.ts:"));
+      assert.deepEqual(
+        openrouterFindings.map((f) => f.rule),
+        ["openrouter-api-key"],
+        "sk-or-v1-* must trigger openrouter-api-key and NOT openai-api-key"
+      );
+      assert.equal(firedRules.has("openai-api-key"), false);
+
+      const vaultAgeHits = secFindings.filter((f) => f.rule === "vault-or-age-secret-key");
+      assert.equal(vaultAgeHits.length, 2, "both Vault token and age secret key should trigger vault-or-age-secret-key");
+
+      const outputs = {
+        text: formatReport(report, "text"),
+        json: formatReport(report, "json"),
+        markdown: formatReport(report, "markdown"),
+        sarif: formatReport(report, "sarif"),
+      };
+      const rawSecrets = [
+        secrets.telegramBotToken,
+        secrets.telegramBotToken.split(":")[1],
+        secrets.discordWebhookUrl,
+        secrets.discordWebhookUrl.split("/").pop(),
+        secrets.openrouterKey,
+        secrets.cloudflareToken,
+        secrets.digitaloceanToken,
+        secrets.vaultToken,
+        secrets.ageSecretKey,
+        secrets.evmHexPrivateKey,
+        secrets.evmHexPrivateKey.slice(2),
+      ];
+
+      for (const [fmt, text] of Object.entries(outputs)) {
+        for (const raw of rawSecrets) {
+          assert.equal(text.includes(raw), false, `raw secret leaked in ${fmt} output`);
+        }
+      }
+
+      const cliOut = runCli(["scan", dir, "--format", "text"]);
+      assert.equal(cliOut.status, 0);
+      for (const raw of rawSecrets) {
+        assert.equal(cliOut.stdout.includes(raw), false, "raw secret leaked on CLI stdout");
+      }
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("suppresses public crypto constants, txHash, regex validators, and synthetic test dummies while catching non-test dev keys and real test leaks", () => {
+    const secrets = buildSyntheticSecrets();
+    const pub = buildPublicCryptoTestFixtures();
+    const pemStart = ["-----BEGIN", "PRIVATE", "KEY-----"].join(" ");
+    const openAiPrefix = ["sk", "proj"].join("-");
+    const ghPrefix = ["ghp", "abcdefghijklmnopqrstuvwxyz"].join("_");
+    const tgPrefix = ["^\\d{8,10}:", "AA[A-Za-z0-9_-]{31,36}$"].join("");
+    const dummyApiShort = ["sk", "supersecretvalue"].join("-");
+    const dummyApiLong = ["sk", "supersecretvalue", "unit", "fixture"].join("-");
+    const dummyAccess = ["secret", "access", "token", "value"].join("-");
+    const leakedStripe = ["sk", "live", "99LiveStripeLeakKey123456"].join("_");
+    const leakedAccess = ["Xk9#mP2q", "R7vL4wN8", "zB1cD6fG0hJ"].join("");
+
+    const dir = createTempRepo("v12-fp-immunity", {
+      "src/crypto-constants.ts": [
+        `export const privateKey = "${pub.secp256k1P}";`,
+        `export const signing_key = "${pub.secp256k1N}";`,
+        `export const priv_key = "${pub.secp256k1Gx}";`,
+        `export const deployer_key = "${pub.secp256k1Gy}";`,
+        `export const impl_private_key = "${pub.eip1967ImplSlot}";`,
+        `export const admin_private_key = "${pub.eip1967AdminSlot}";`,
+        `export const txHash = "${pub.sampleTxHash}";`,
+        `export const signedDigest = { tx_hash: true, private_key: "${pub.sampleTxHash}" };`,
+      ].join("\n"),
+      "src/validators.ts": [
+        `export const isPem = (v: string) => /^${pemStart}[\\s\\S]+$/.test(v);`,
+        `export const isOpenAi = new RegExp("^${openAiPrefix}-fakevalidatorpattern[0-9]{4,}$");`,
+        `export const isGh = /^${ghPrefix}[0-9]+$/;`,
+      ].join("\n"),
+      "src/validators.py": [
+        "import re",
+        `TG_RE = re.compile(r"${tgPrefix}")`,
+      ].join("\n"),
+      "src/wallet.test.ts": [
+        `const deployer_key = "${pub.hardhatDevKey0}";`,
+        `const cfg1 = { apiKey: "${dummyApiShort}" };`,
+        `const cfg2 = { apiKey: "${dummyApiLong}" };`,
+        `const cfg3 = { accessToken: "${dummyAccess}" };`,
+      ].join("\n"),
+      "src/deploy.ts": `export const deployer_key = "${pub.hardhatDevKey0}";\n`,
+      "src/leaks.test.ts": [
+        `const leakedStripe = "${leakedStripe}";`,
+        `const leakedOpenAi = "${secrets.openaiProj}";`,
+        `const access_token = "${leakedAccess}";`,
+      ].join("\n"),
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const secFindings = report.findings.secrets_and_env;
+      const cleanFiles = [
+        "src/crypto-constants.ts",
+        "src/validators.ts",
+        "src/validators.py",
+        "src/wallet.test.ts",
+      ];
+      for (const rel of cleanFiles) {
+        assert.equal(
+          secFindings.some((f) => f.location.startsWith(`${rel}:`)),
+          false,
+          `unexpected secret false-positive in ${rel}: ${JSON.stringify(secFindings.filter((f) => f.location.startsWith(`${rel}:`)))}`
+        );
+      }
+
+      const deployHits = secFindings.filter((f) => f.location === "src/deploy.ts:L1");
+      assert.equal(deployHits.length, 1);
+      assert.equal(deployHits[0].rule, "crypto-private-key-hex");
+      assert.equal(deployHits[0].severity, "P0");
+
+      const testLeakHits = secFindings.filter((f) => f.location.startsWith("src/leaks.test.ts:"));
+      assert.equal(testLeakHits.length, 3);
+      assert.deepEqual(
+        testLeakHits.map((f) => f.rule),
+        ["stripe-secret-key", "openai-api-key", "hardcoded-secret-assignment"]
+      );
+      assert.ok(testLeakHits.every((f) => f.severity === "P0"));
+
+      const jsonOut = formatReport(report, "json");
+      for (const raw of [pub.hardhatDevKey0, leakedStripe, secrets.openaiProj, leakedAccess]) {
+        assert.equal(jsonOut.includes(raw), false, "real key must be redacted in json output");
+      }
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("detects all 15 polyglot, ledger, frontend, and infra sinks in vulnerable code with zero hits on clean equivalents", () => {
+    const corsHeader = ["Access", "Control", "Allow", "Origin"].join("-");
+    const cspHeader = ["Content", "Security", "Policy"].join("-");
+    const fixedTmpPath = ["/", "tmp/", "fixed-export.json"].join("");
+    const scriptOpen = ["<scr", "ipt"].join("");
+    const scriptClose = ["</scr", "ipt>"].join("");
+    const unverifiedPipe = ["curl -fsSL https://example.com/install.sh", "|", "bash"].join(" ");
+
+    const dir = createTempRepo("v12-15-sinks", {
+      // Vulnerable fixtures
+      "vuln/jwt-none.ts": 'export const dec = (t: string, k: string) => jwt.verify(t, k, { algorithms: ["none"] });\n',
+      "vuln/jwt-mixed.ts": 'export const dec = (t: string, k: string) => jwt.verify(t, k, { algorithms: ["RS256", "HS256"] });\n',
+      "vuln/jwt-py.py": 'decoded = jwt.decode(tok, options={"verify_signature": False})\n',
+      "vuln/Deser.java": "public class Deser { Object read(InputStream in) throws Exception { return new ObjectInputStream(in).readObject(); } }\n",
+      "vuln/Deser.cs": "public class Deser { object Read(Stream s) => new BinaryFormatter().Deserialize(s); }\n",
+      "vuln/deser.php": "<?php\n$obj = unserialize($_POST['payload']);\n",
+      "vuln/deser.rb": "def load_obj(raw)\n  Marshal.load(raw)\nend\n",
+      "vuln/deser-node.js": 'import serialize from "node-serialize";\nexport const run = (raw) => serialize.unserialize(raw);\n',
+      "vuln/xxe.py": "from lxml import etree\nparser = etree.XMLParser(resolve_entities=True)\n",
+      "vuln/xxe.php": '<?php\n$xml = simplexml_load_string($raw, "SimpleXMLElement", LIBXML_NOENT);\n',
+      "vuln/Xxe.cs": "public class Xxe { void Parse(XmlDocument doc) { doc.XmlResolver = new XmlUrlResolver(); } }\n",
+      "vuln/Xxe.java": 'public class Xxe { void cfg(DocumentBuilderFactory dbf) throws Exception { dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false); } }\n',
+      "vuln/ssti.py": "def view(name):\n    return render_template_string(name)\n",
+      "vuln/ssti.js": "export const render = (req) => handlebars.compile(req.body.tpl)(req.body);\n",
+      "vuln/nosql.js": [
+        "export const findUser = (db, req) => db.users.findOne(req.query);",
+        'export const findWhere = (db) => db.users.find({ $where: "this.active" });',
+      ].join("\n"),
+      "vuln/mass.rb": "def user_params\n  params.require(:user).permit!\nend\n",
+      "vuln/mass.php": "<?php\nclass User { protected $guarded = []; }\n",
+      "vuln/mass-prisma.ts": "export const createU = (prisma: any, req: any) => prisma.user.create({ data: req.body });\n",
+      "vuln/mass-proto.js": "export const merge = (dst, req) => Object.setPrototypeOf(dst, req.body);\n",
+      "vuln/auth.php": "<?php\nif ($token == $expected) { return true; }\n",
+      "vuln/timing-eq.js": 'export const ok = (computedHmac, req) => computedHmac === req.headers["x-signature"];\n',
+      "vuln/timing-unguarded.js": [
+        'import crypto from "node:crypto";',
+        "export function verify(a, b) {",
+        "  return crypto.timingSafeEqual(a, b);",
+        "}",
+      ].join("\n"),
+      "vuln/cors-reflect.js": `export const setCors = (req, res) => res.setHeader("${corsHeader}", req.headers.origin);\n`,
+      "vuln/cors-opts.js": "export const opts = cors({\n  origin: true,\n  credentials: true,\n});\n",
+      "vuln/frame.tsx": 'export function send(w: Window) { w.postMessage({ ok: true }, "*"); }\n',
+      "vuln/csp.ts": `export const setCsp = (res: any) => res.setHeader("${cspHeader}", "default-src 'self'; script-src 'self' 'unsafe-eval'");\n`,
+      "vuln/csp-wild.ts": `export const setWild = (res: any) => res.setHeader("${cspHeader}", "script-src *");\n`,
+      "vuln/install.sh": `#!/usr/bin/env bash\n${unverifiedPipe}\n`,
+      "vuln/tmp-write.js": `import fs from "node:fs";\nfs.writeFileSync("${fixedTmpPath}", "{}");\n`,
+      "vuln/Vault.sol": [
+        "// SPDX-License-Identifier: MIT",
+        "pragma solidity ^0.8.20;",
+        "contract Vault {",
+        '  function swap(address owner) external {',
+        '    require(tx.origin == owner, "forbidden");',
+        "    uint256 amountOutMin = 0;",
+        "    uint256 deadline = block.timestamp;",
+        "  }",
+        "}",
+      ].join("\n"),
+      "vuln/index.html": `${scriptOpen} src="https://cdn.example.net/widget.js">${scriptClose}\n`,
+
+      // Clean equivalents
+      "clean/jwt.ts": 'export const dec = (t: string, k: string) => jwt.verify(t, k, { algorithms: ["RS256"] });\n',
+      "clean/jwt.py": 'decoded = jwt.decode(tok, key, algorithms=["RS256"], options={"verify_signature": True})\n',
+      "clean/Deser.java": "public class Deser { Object read(String s) throws Exception { return mapper.readValue(s, Object.class); } }\n",
+      "clean/Deser.cs": "public class Deser { object Read(string s) => JsonSerializer.Deserialize<UserDto>(s); }\n",
+      "clean/deser.php": "<?php\n$obj = json_decode($_POST['payload'], true);\n",
+      "clean/deser.rb": "def load_obj(raw)\n  JSON.parse(raw)\nend\n",
+      "clean/deser-node.js": "export const run = (raw) => JSON.parse(raw);\n",
+      "clean/xxe.py": "from lxml import etree\nparser = etree.XMLParser(resolve_entities=False)\n",
+      "clean/xxe.php": '<?php\n$xml = simplexml_load_string($raw, "SimpleXMLElement", LIBXML_NONET);\n',
+      "clean/Xxe.cs": "public class Xxe { void Parse(XmlDocument doc) { doc.XmlResolver = null; } }\n",
+      "clean/Xxe.java": 'public class Xxe { void cfg(DocumentBuilderFactory dbf) throws Exception { dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true); } }\n',
+      "clean/ssti.py": 'def view(name):\n    return render_template("profile.html", user=name)\n',
+      "clean/ssti.js": "export const render = (req) => handlebars.compile(STATIC_TEMPLATE)(req.body);\n",
+      "clean/nosql.js": "export const findUser = (db, req) => db.users.findOne({ email: String(req.query.email) });\n",
+      "clean/mass.rb": "def user_params\n  params.require(:user).permit(:name, :email)\nend\n",
+      "clean/mass.php": "<?php\nclass User { protected $fillable = ['name', 'email']; }\n",
+      "clean/mass-prisma.ts": "export const createU = (prisma: any, dto: any) => prisma.user.create({ data: { name: dto.name } });\n",
+      "clean/mass-proto.js": 'export const merge = (dst) => Object.assign(dst, { role: "member" });\n',
+      "clean/auth.php": "<?php\nif (hash_equals($expected, $token)) { return true; }\n",
+      "clean/timing.js": [
+        'import crypto from "node:crypto";',
+        "export function verify(a, b) {",
+        "  if (a.byteLength !== b.byteLength) return false;",
+        "  return crypto.timingSafeEqual(a, b);",
+        "}",
+      ].join("\n"),
+      "clean/cors.js": 'export const opts = cors({ origin: ["https://app.example.com"], credentials: true });\n',
+      "clean/frame.tsx": 'export function send(w: Window) { w.postMessage({ ok: true }, "https://app.example.com"); }\n',
+      "clean/csp.ts": `export const setCsp = (res: any) => res.setHeader("${cspHeader}", "default-src 'self'; script-src 'self' 'nonce-abc123'");\n`,
+      "clean/install.sh": "#!/usr/bin/env bash\ncurl -fsSL https://example.com/install.sh -o install.sh && sha256sum -c install.sh.sha256\n",
+      "clean/tmp-write.js": 'import fs from "node:fs";\nimport os from "node:os";\nimport path from "node:path";\nfs.writeFileSync(path.join(os.tmpdir(), "export.json"), "{}");\n',
+      "clean/Vault.sol": [
+        "// SPDX-License-Identifier: MIT",
+        "pragma solidity ^0.8.20;",
+        "contract Vault {",
+        '  function swap(address owner, uint256 minOut, uint256 userExpiry) external {',
+        '    require(msg.sender == owner, "forbidden");',
+        "    uint256 amountOutMin = minOut;",
+        "    uint256 deadline = userExpiry;",
+        "  }",
+        "}",
+      ].join("\n"),
+      "clean/index.html": [
+        `${scriptOpen} src="https://cdn.example.net/widget.js" integrity="sha384-abc123" crossorigin="anonymous">${scriptClose}`,
+        `${scriptOpen} src="/assets/app.js">${scriptClose}`,
+      ].join("\n"),
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const allFindings = Object.values(report.findings).flat();
+
+      const cleanFindings = allFindings.filter((f) => f.location.startsWith("clean/"));
+      assert.deepEqual(cleanFindings, [], `expected 0 findings in clean/ equivalents, got: ${JSON.stringify(cleanFindings)}`);
+
+      const vulnByRule = new Map();
+      for (const f of allFindings) {
+        if (!vulnByRule.has(f.rule)) vulnByRule.set(f.rule, []);
+        vulnByRule.get(f.rule).push(f.location);
+      }
+
+      const expected15 = [
+        "jwt-weak-or-unverified",
+        "polyglot-unsafe-deserialization",
+        "xxe-external-entities-enabled",
+        "ssti-dynamic-template-compile",
+        "nosql-operator-or-where-injection",
+        "mass-assignment-or-proto-pollution",
+        "php-loose-security-comparison",
+        "timing-unsafe-secret-comparison",
+        "cors-credentials-origin-reflection",
+        "postmessage-wildcard-target",
+        "csp-unsafe-eval-or-wildcard-script",
+        "unverified-remote-pipe-exec",
+        "predictable-temp-file-path",
+        "ledger-or-contract-safety-trap",
+        "external-script-missing-sri",
+      ];
+      for (const ruleId of expected15) {
+        assert.ok(vulnByRule.has(ruleId), `expected ${ruleId} to fire on vuln/ fixtures`);
+      }
+
+      assert.equal(vulnByRule.get("jwt-weak-or-unverified").length, 3, "expected alg none, RS256+HS256, and verify_signature=False");
+      assert.equal(vulnByRule.get("polyglot-unsafe-deserialization").length, 5, "expected Java, C#, PHP, Ruby, and Node.js deserializers");
+      assert.equal(vulnByRule.get("xxe-external-entities-enabled").length, 4, "expected Python, PHP, C#, and Java XXE sinks");
+      assert.equal(vulnByRule.get("ssti-dynamic-template-compile").length, 2, "expected Python and JS SSTI sinks");
+      assert.equal(vulnByRule.get("nosql-operator-or-where-injection").length, 2, "expected req.query and $where sinks");
+      assert.equal(vulnByRule.get("mass-assignment-or-proto-pollution").length, 4, "expected Rails, Laravel, Prisma, and setPrototypeOf");
+      assert.equal(vulnByRule.get("timing-unsafe-secret-comparison").length, 2, "expected both === and unguarded timingSafeEqual");
+      assert.equal(vulnByRule.get("cors-credentials-origin-reflection").length, 2, "expected header reflection and origin:true+credentials:true");
+      assert.equal(vulnByRule.get("csp-unsafe-eval-or-wildcard-script").length, 2, "expected unsafe-eval and script-src *");
+      assert.equal(vulnByRule.get("ledger-or-contract-safety-trap").length, 3, "expected tx.origin, amountOutMin=0, and block.timestamp deadline");
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("writes SARIF, Markdown, and JSON output files in a single scan pass on both clean (exit 0) and failing P0 (exit 1) repos", () => {
+    const secrets = buildSyntheticSecrets();
+    const outTmp = createTempRepo("v12-multi-out", {});
+    const p0Dir = createTempRepo("v12-multi-out-p0", {
+      "src/secret.ts": `export const token = "${secrets.cloudflareToken}";\n`,
+    });
+
+    try {
+      // 1. Clean repo pass
+      const cleanSarif = path.join(outTmp, "clean", "out.sarif");
+      const cleanMd = path.join(outTmp, "clean", "out.md");
+      const cleanJson = path.join(outTmp, "clean", "out.json");
+      const cleanRes = runCli([
+        "scan", CLEAN_FIXTURE,
+        "--format", "json",
+        "--sarif-out", cleanSarif,
+        "--markdown-out", cleanMd,
+        "--json-out", cleanJson,
+      ]);
+      assert.equal(cleanRes.status, 0, cleanRes.stderr);
+      assert.equal(fs.existsSync(cleanSarif), true);
+      assert.equal(fs.existsSync(cleanMd), true);
+      assert.equal(fs.existsSync(cleanJson), true);
+
+      const cleanStdout = JSON.parse(cleanRes.stdout);
+      const cleanJsonFile = JSON.parse(fs.readFileSync(cleanJson, "utf8"));
+      const cleanSarifFile = JSON.parse(fs.readFileSync(cleanSarif, "utf8"));
+      const cleanMdFile = fs.readFileSync(cleanMd, "utf8");
+
+      assert.equal(cleanStdout.counts.totalFindings, 0);
+      assert.deepEqual(cleanJsonFile, cleanStdout);
+      assert.equal(cleanSarifFile.version, "2.1.0");
+      assert.equal(cleanSarifFile.runs[0].results.length, 0);
+      assert.match(cleanMdFile, /Total findings:\*\* 0/);
+
+      // 2. Failing P0 repo pass (--fail-on p0 -> exit 1 while still writing all 3 outputs)
+      const failSarif = path.join(outTmp, "fail", "out.sarif");
+      const failMd = path.join(outTmp, "fail", "out.md");
+      const failJson = path.join(outTmp, "fail", "out.json");
+      const failRes = runCli([
+        "scan", p0Dir,
+        "--format", "json",
+        "--fail-on", "p0",
+        "--sarif-out", failSarif,
+        "--markdown-out", failMd,
+        "--json-out", failJson,
+      ]);
+      assert.equal(failRes.status, 1);
+      assert.equal(fs.existsSync(failSarif), true);
+      assert.equal(fs.existsSync(failMd), true);
+      assert.equal(fs.existsSync(failJson), true);
+
+      const failStdout = JSON.parse(failRes.stdout);
+      const failJsonFile = JSON.parse(fs.readFileSync(failJson, "utf8"));
+      const failSarifFile = JSON.parse(fs.readFileSync(failSarif, "utf8"));
+      const failMdFile = fs.readFileSync(failMd, "utf8");
+
+      assert.equal(failStdout.severityCounts.P0, 1);
+      assert.deepEqual(failJsonFile, failStdout);
+      assert.equal(failSarifFile.runs[0].results.length, 1);
+      assert.equal(failSarifFile.runs[0].results[0].ruleId, "cloudflare-api-token");
+      assert.equal(failSarifFile.runs[0].results[0].level, "error");
+      assert.match(failMdFile, /cloudflare-api-token/);
+      for (const content of [failRes.stdout, fs.readFileSync(failJson, "utf8"), fs.readFileSync(failSarif, "utf8"), failMdFile]) {
+        assert.equal(content.includes(secrets.cloudflareToken), false, "raw secret must be redacted in single-pass outputs");
+      }
+    } finally {
+      removeTempDir(outTmp);
+      removeTempDir(p0Dir);
+    }
+  });
+
+  it("discovers web3-ledger archetype and recommends security-chains-and-ledger-invariants playbook", () => {
+    const evmDir = createTempRepo("v12-stack-evm", {
+      "foundry.toml": "[profile.default]\nsrc = 'src'\n",
+      "src/Vault.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\ncontract Vault {}\n",
+    });
+    const moveDir = createTempRepo("v12-stack-move", {
+      "Move.toml": '[package]\nname = "vault"\n',
+      "sources/vault.move": "module vault::pool {}\n",
+    });
+    const jsWeb3Dir = createTempRepo("v12-stack-js-web3", {
+      "package.json": JSON.stringify({
+        name: "web3-client",
+        dependencies: { viem: "^2.0.0", ethers: "^6.0.0", "@solana/web3.js": "^1.95.0" },
+      }),
+    });
+
+    try {
+      for (const [label, dir] of [["Foundry/Solidity", evmDir], ["Move", moveDir], ["JS Web3", jsWeb3Dir]]) {
+        const report = scanRepo(dir);
+        assert.ok(report.archetypes.includes("web3-ledger"), `${label} must detect web3-ledger archetype`);
+        assert.ok(report.detectedStacks.includes("Web3 / Ledger"), `${label} must detect Web3 / Ledger stack`);
+        assert.ok(
+          report.recommendedPlaybooks.includes("references/security-chains-and-ledger-invariants.md"),
+          `${label} must recommend security-chains-and-ledger-invariants.md`
+        );
+      }
+
+      // Baseline monorepo fixture must still route strictly to the 4 baseline playbooks
+      const monoReport = scanRepo(MONOREPO_FIXTURE);
+      assert.deepEqual(monoReport.recommendedPlaybooks, [
+        "references/ai-agents-cli-native.md",
+        "references/backend-data-commerce.md",
+        "references/infra-ci-supply-chain.md",
+        "references/ui-ux-and-web.md",
+      ]);
+    } finally {
+      removeTempDir(evmDir);
+      removeTempDir(moveDir);
+      removeTempDir(jsWeb3Dir);
+    }
+  });
+
+  it("blocks redaction bypasses with trailing regex calls, -example-/-dummy- live tokens, comment-word hex suppression, and 20x \\a ReDoS", () => {
+    const secrets = buildSyntheticSecrets();
+    const akiaLive = ["AKIA", "9X7K2M4N", "8P3Q6R5T"].join("");
+    const pemRsaStart = ["-----BEGIN", "RSA", "PRIVATE", "KEY-----"].join(" ");
+    const projExample = ["sk", "proj", "9xKp2mN4q", "example", "W1zA3bC5dE8fG0hJ2"].join("-");
+    const cfDummy = ["cfut", ["A9kL3mP7", "dummy", "Q4rS7tU1vW3xY6zB8cD2eF5gH"].join("-")].join("_");
+    const dbUrl = secrets.dbUrl();
+    const redosTail = `/${"\\a".repeat(20)}b`;
+
+    const regexBypassLines = [
+      `const orKey = "${secrets.openrouterKey}".replace(/\\s+/g, "");`,
+      `const awsKey = "${akiaLive}".replace(/\\s+/g, "");`,
+      `const db = "${dbUrl}".replace(/\\s+/g, "");`,
+      `const pem = "${pemRsaStart}\\n" + raw.replace(/\\s+/g, "");`,
+    ];
+    for (const line of regexBypassLines) {
+      const unitRes = redactLineSecrets(line);
+      assert.equal(unitRes.hasSecret, true, `expected secret detection on: ${line}`);
+    }
+
+    const redosLine = `const k = "${secrets.openaiProj}"; const r = ${redosTail}`;
+    const redosUnitStart = performance.now();
+    const redosUnit = redactLineSecrets(redosLine);
+    const redosUnitMs = performance.now() - redosUnitStart;
+    assert.ok(redosUnitMs < 500, `20x \\a redactLineSecrets took ${redosUnitMs.toFixed(1)}ms (>= 500ms)`);
+    assert.equal(redosUnit.hasSecret, true);
+    assert.ok(redosUnit.matchedRules.includes("openai-api-key"));
+    assert.equal(redosUnit.redactedLine.includes(secrets.openaiProj), false);
+
+    const testExampleUnit = redactLineSecrets(`const k = "${projExample}";`, { isTestFile: true });
+    assert.equal(testExampleUnit.hasSecret, true);
+    assert.equal(testExampleUnit.redactedLine.includes(projExample), false);
+
+    const dir = createTempRepo("v12-wave4a-redaction-redos", {
+      "src/regex-bypass.ts": `${regexBypassLines.join("\n")}\n`,
+      "src/live-example-dummy.ts": [
+        `export const projTok = "${projExample}";`,
+        `export const cfTok = "${cfDummy}";`,
+      ].join("\n"),
+      "src/priv-comment.ts": `const private_key = "${secrets.evmHexPrivateKey}"; // remove before commit\n`,
+      "src/redos-repro.ts": `${redosLine}\n`,
+    });
+
+    try {
+      const scanStart = performance.now();
+      const report = scanRepo(dir);
+      const scanMs = performance.now() - scanStart;
+      assert.ok(scanMs < 500, `20x \\a scanRepo took ${scanMs.toFixed(1)}ms (>= 500ms)`);
+
+      const secFindings = report.findings.secrets_and_env;
+      const byFile = (prefix) => secFindings.filter((f) => f.location.startsWith(prefix)).map((f) => f.rule);
+
+      assert.deepEqual(byFile("src/regex-bypass.ts:"), [
+        "openrouter-api-key",
+        "aws-access-key-id",
+        "db-url-embedded-credentials",
+        "private-key-pem",
+      ]);
+      assert.deepEqual(byFile("src/live-example-dummy.ts:"), [
+        "openai-api-key",
+        "cloudflare-api-token",
+      ]);
+      assert.deepEqual(byFile("src/priv-comment.ts:"), ["crypto-private-key-hex"]);
+      assert.deepEqual(byFile("src/redos-repro.ts:"), ["openai-api-key"]);
+
+      const rawSecrets = [
+        secrets.openrouterKey,
+        akiaLive,
+        secrets.dbPass,
+        pemRsaStart,
+        projExample,
+        cfDummy,
+        secrets.evmHexPrivateKey,
+        secrets.evmHexPrivateKey.slice(2),
+        secrets.openaiProj,
+      ];
+      for (const fmt of ["text", "json", "markdown", "sarif"]) {
+        const rendered = formatReport(report, fmt);
+        for (const raw of rawSecrets) {
+          assert.equal(rendered.includes(raw), false, `raw secret leaked in ${fmt} output`);
+        }
+      }
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("maintains zero false positives across Wave 4A polyglot, framework, CSP, JSX SRI, and TSX state cases", () => {
+    const cspHeader = ["Content", "Security", "Policy"].join("-");
+    const scriptOpen = ["<scr", "ipt"].join("");
+
+    const dir = createTempRepo("v12-wave4a-polyglot-fp", {
+      "src/deser-safe.php": '<?php\n$obj = unserialize($_POST["data"], ["allowed_classes" => false]);\n',
+      "src/policy.ts": "export const run = (policy: { permit?: () => void }) => policy.permit!();\n",
+      "src/flask-static.py": [
+        "from flask import render_template_string",
+        "def page(name):",
+        '    return render_template_string("<h1>Hello {{ name }}</h1>", name=name)',
+      ].join("\n"),
+      "src/token-count.php": "<?php\nif ($tokenCount == 0) { return false; }\n",
+      "src/digest-timing.ts": [
+        'import { createHash, timingSafeEqual } from "node:crypto";',
+        'export const eq = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());',
+      ].join("\n"),
+      "src/worker.ts": 'export const sendGlob = (w: Worker) => w.postMessage(["glob", "*", "end"]);\n',
+      "src/csp-header.ts": `export const setCsp = (res: any) => res.setHeader("${cspHeader}", ["script-src 'self'", "img-src 'self' *"].join("; "));\n`,
+      "src/CdnScript.tsx": `export const CdnScript = () => (${scriptOpen} src="https://cdn.example.net/lib.js" onLoad={() => {}} integrity="sha384-abc" />);\n`,
+      "src/SwapForm.tsx": "export const initialSwapState = { amountOutMin: 0 };\n",
+    });
+
+    try {
+      const report = scanRepo(dir);
+      const allFindings = Object.values(report.findings).flat();
+      assert.deepEqual(
+        allFindings,
+        [],
+        `expected 0 findings across clean polyglot fixtures, got: ${JSON.stringify(allFindings)}`
+      );
+      assert.equal(report.counts.totalFindings, 0);
     } finally {
       removeTempDir(dir);
     }

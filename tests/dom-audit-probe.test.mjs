@@ -102,7 +102,7 @@ function appendChild(parent, child, doc) {
   return child;
 }
 
-function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup }) {
+function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, url = "https://example.com/test", setup }) {
   const allNodes = [];
   const docEl = makeNode({
     tag: "html",
@@ -122,10 +122,23 @@ function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup })
 
   const metaTags = {};
   const headScripts = [];
+  const headLinks = [];
   let elementFromPointImpl = () => null;
   let hasMain = true;
   let hasJsonLd = true;
   let canonicalHref = "https://example.com/";
+
+  const matchesLinkSelector = (node, sel) => {
+    if (node.tagName !== "LINK") return false;
+    if (sel === 'link[rel="stylesheet"]') {
+      return String(node.getAttribute("rel") || "")
+        .toLowerCase()
+        .split(/\s+/)
+        .includes("stylesheet");
+    }
+    if (sel === "link[href]") return node.hasAttribute("href");
+    return false;
+  };
 
   const doc = {
     title: "ProdSeal Test Page",
@@ -133,11 +146,26 @@ function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup })
     body,
     head: {
       querySelectorAll(sel) {
-        return sel === "script[src]" ? headScripts : [];
+        if (sel === "script[src]") return headScripts;
+        if (sel === 'link[rel="stylesheet"]' || sel === "link[href]") {
+          return headLinks.filter((l) => matchesLinkSelector(l, sel));
+        }
+        return [];
       },
     },
     getElementById(id) {
       return allNodes.find((n) => n.id === id) || null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "script[src]") {
+        return [...headScripts, ...allNodes.filter((n) => n.tagName === "SCRIPT" && n.hasAttribute("src"))];
+      }
+      if (sel === 'link[rel="stylesheet"]' || sel === "link[href]") {
+        return [...headLinks, ...allNodes.filter((n) => n.tagName === "LINK")].filter((l) =>
+          matchesLinkSelector(l, sel)
+        );
+      }
+      return [];
     },
     querySelector(sel) {
       if (sel === 'main, [role="main"]') return hasMain ? body : null;
@@ -190,6 +218,9 @@ function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup })
     addHeadScript(attrs) {
       headScripts.push(makeNode({ tag: "script", attrs }));
     },
+    addHeadLink(attrs) {
+      headLinks.push(makeNode({ tag: "link", attrs }));
+    },
   };
 
   if (setup) setup(helpers);
@@ -197,7 +228,7 @@ function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup })
   const win = {
     innerWidth: viewportWidth,
     innerHeight: viewportHeight,
-    location: { href: "https://example.com/test" },
+    location: { href: url },
     getComputedStyle(el) {
       return el._style;
     },
@@ -207,6 +238,7 @@ function runProbeInMockDom({ viewportWidth = 375, viewportHeight = 812, setup })
   const sandbox = {
     window: win,
     document: doc,
+    URL,
     CSS: { escape: (s) => String(s).replace(/[^a-zA-Z0-9_-]/g, "\\$&") },
     performance: {
       getEntriesByType(type) {
@@ -505,6 +537,145 @@ describe("dom-audit-probe.js: syntax, contrast, overflow, occlusion, touch, inpu
       },
     });
     assert.equal(clean.summary.dialogIssues, 0);
+  });
+
+  it("detects focusable controls inside [aria-hidden=\"true\"] while ignoring disabled, display:none, and [inert] elements", () => {
+    const result = runProbeInMockDom({
+      setup({ add }) {
+        const hiddenWrap = add({
+          tag: "div",
+          id: "hidden-panel",
+          attrs: { "aria-hidden": "true" },
+        });
+        add({ tag: "button", id: "trap-btn", directText: "Dismiss" }, hiddenWrap);
+        add({ tag: "a", id: "trap-link", attrs: { href: "/docs" }, directText: "Docs" }, hiddenWrap);
+        add({ tag: "button", id: "disabled-btn", attrs: { disabled: "" }, directText: "Disabled" }, hiddenWrap);
+        add({
+          tag: "button",
+          id: "none-btn",
+          style: { display: "none" },
+          directText: "Hidden",
+        }, hiddenWrap);
+
+        const inertWrap = add({
+          tag: "div",
+          id: "inert-panel",
+          attrs: { "aria-hidden": "true", inert: "" },
+        });
+        add({ tag: "button", id: "inert-btn", directText: "Inert" }, inertWrap);
+      },
+    });
+
+    assert.equal(result.summary.ariaHiddenFocusable, 2);
+    const selectors = result.ariaHiddenFocusable.map((item) => item.selector);
+    assert.deepEqual(selectors, ["button#trap-btn", "a#trap-link"]);
+    assert.equal(result.ariaHiddenFocusable[0].ariaHiddenAncestorSelector, "div#hidden-panel");
+  });
+
+  it("detects visible non-semantic clickable div/span controls while ignoring interactive role controls", () => {
+    const result = runProbeInMockDom({
+      setup({ add }) {
+        add({
+          tag: "div",
+          id: "clickable-div",
+          attrs: { onclick: "openDrawer()" },
+          directText: "Open Drawer",
+        });
+        add({
+          tag: "span",
+          id: "tabbable-span",
+          attrs: { tabindex: "0" },
+          directText: "Tabbable Span",
+        });
+        add({
+          tag: "div",
+          id: "semantic-role-btn",
+          attrs: { role: "button", tabindex: "0", onclick: "save()" },
+          directText: "Save",
+        });
+        add({
+          tag: "div",
+          id: "hidden-clickable",
+          attrs: { onclick: "noop()" },
+          style: { display: "none" },
+        });
+      },
+    });
+
+    assert.equal(result.summary.nonSemanticClickables, 2);
+    assert.equal(result.nonSemanticClickables[0].selector, "div#clickable-div");
+    assert.match(result.nonSemanticClickables[0].reason, /onclick/);
+    assert.equal(result.nonSemanticClickables[1].selector, "span#tabbable-span");
+    assert.match(result.nonSemanticClickables[1].reason, /tabindex=0/);
+  });
+
+  it("audits browser securitySignals (mixedContentUrls, externalScriptsMissingSri, passwordInputsMissingAutocomplete)", () => {
+    const insecureHttp = ["http", "://", "insecure.example.com"].join("");
+    const result = runProbeInMockDom({
+      url: "https://app.example.com/login",
+      setup({ add, addHeadScript }) {
+        // Mixed content on HTTPS page vs clean HTTPS media
+        add({
+          tag: "img",
+          id: "mixed-img",
+          attrs: { src: `${insecureHttp}/banner.png`, alt: "Banner", width: "100", height: "40" },
+        });
+        add({
+          tag: "iframe",
+          id: "mixed-iframe",
+          attrs: { src: `${insecureHttp}/widget.html` },
+        });
+        add({
+          tag: "img",
+          id: "clean-img",
+          attrs: { src: "https://cdn.example.com/banner.png", alt: "Safe", width: "100", height: "40" },
+        });
+
+        // External CDN script without integrity vs with integrity vs same-origin
+        addHeadScript({ src: "https://cdn.example.net/tracker.js", defer: "" });
+        addHeadScript({
+          src: "https://cdn.example.net/sdk.js",
+          integrity: "sha384-validhash",
+          crossorigin: "anonymous",
+          defer: "",
+        });
+        addHeadScript({ src: "/assets/main.js", defer: "" });
+
+        // Password input without autocomplete vs with autocomplete="current-password" vs hidden
+        add({
+          tag: "input",
+          id: "pw-missing",
+          attrs: { type: "password", name: "secret", "aria-label": "Password" },
+          style: { fontSize: "16px" },
+        });
+        add({
+          tag: "input",
+          id: "pw-valid",
+          attrs: { type: "password", name: "pw", autocomplete: "current-password", "aria-label": "Current Password" },
+          style: { fontSize: "16px" },
+        });
+        add({
+          tag: "input",
+          id: "pw-hidden",
+          attrs: { type: "password", name: "hiddenPw" },
+          style: { display: "none", fontSize: "16px" },
+        });
+      },
+    });
+
+    assert.equal(result.securitySignals.mixedContentUrls.length, 2);
+    assert.deepEqual(
+      result.securitySignals.mixedContentUrls.map((m) => m.selector),
+      ["img#mixed-img", "iframe#mixed-iframe"]
+    );
+
+    assert.equal(result.securitySignals.externalScriptsMissingSri.length, 1);
+    assert.equal(result.securitySignals.externalScriptsMissingSri[0].src, "https://cdn.example.net/tracker.js");
+
+    assert.equal(result.securitySignals.passwordInputsMissingAutocomplete.length, 1);
+    assert.equal(result.securitySignals.passwordInputsMissingAutocomplete[0].selector, "input#pw-missing");
+
+    assert.equal(result.summary.securitySignals, 4);
   });
 });
 

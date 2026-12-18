@@ -9,11 +9,12 @@ This file provides repository instructions for AI coding agents and human contri
 ```text
 skills/prodseal/               # Canonical skill authored by humans
   SKILL.md                     # Portable agentskills.io workflow (<= 1024-char description)
-  references/                  # 4 progressive-disclosure domain playbooks
+  references/                  # 5 progressive-disclosure domain playbooks
     ui-ux-and-web.md
     backend-data-commerce.md
     ai-agents-cli-native.md
     infra-ci-supply-chain.md
+    security-chains-and-ledger-invariants.md
   scripts/
     rules-catalog.mjs          # Standards-mapped rule definitions (OWASP, CWE, WCAG, CWV)
     preflight-scan.mjs         # Zero-dep deterministic scanner (text/json/markdown/sarif)
@@ -21,7 +22,7 @@ skills/prodseal/               # Canonical skill authored by humans
     dom-audit-probe.js         # Self-contained Browser/CDP/Playwright DOM & WCAG 2.2 AA probe
   templates/
     audit-report-template.md   # Portable repo-relative report template
-bin/cli.mjs                    # `npx prodseal` entrypoint (scan, score, dom-audit, init, doctor, uninstall)
+bin/cli.mjs                    # `npx prodseal` entrypoint (scan, score, dom-audit, init, update, doctor, uninstall)
 src/                           # Multi-agent installer & zero-dep CDP/Playwright DOM runner
 scripts/                       # `build-adapters.mjs` & `verify-adapters.mjs`
 dist/                          # Generated cross-agent adapters & `claude-skill.zip` (DO NOT hand-edit)

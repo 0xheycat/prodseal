@@ -10,7 +10,7 @@ import {
   compileAllArtifacts,
   parseZipBuffer,
 } from "../scripts/build-adapters.mjs";
-import { verifyAdapters } from "../scripts/verify-adapters.mjs";
+import { verifyAdapters, verifyRelativeMarkdownLinks } from "../scripts/verify-adapters.mjs";
 import {
   ALL_TARGET_IDS,
   MARKER_END,
@@ -99,6 +99,55 @@ describe("adapters & build verification", () => {
     assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", "invalid PNG signature");
     assert.equal(png.readUInt32BE(16), 1280, "social-preview.png width must be 1280");
     assert.equal(png.readUInt32BE(20), 640, "social-preview.png height must be 640");
+  });
+
+  it("verifies relative Markdown links across REPO_ROOT and catches broken or escaping links in temp fixtures", () => {
+    const repoRes = verifyRelativeMarkdownLinks(REPO_ROOT);
+    assert.deepEqual(repoRes.errors, [], `unexpected broken markdown links:\n${repoRes.errors.join("\n")}`);
+    assert.ok(repoRes.filesChecked >= 10, `expected >= 10 markdown files checked, got ${repoRes.filesChecked}`);
+    assert.ok(repoRes.linksChecked >= 20, `expected >= 20 relative links checked, got ${repoRes.linksChecked}`);
+
+    const tmp = createTempRepo("md-links", {
+      "docs/guide.md": "# Guide\n",
+      "README.md": [
+        "[Valid Guide](docs/guide.md#intro)",
+        "[Broken Guide](docs/missing-guide.md)",
+        "[Escapes Root](../../outside/secret.md)",
+        "Inline `[ignored](docs/nope-inline.md)` should be skipped.",
+        "```markdown",
+        "[Fenced Ignored](docs/nope-fenced.md)",
+        "```",
+      ].join("\n"),
+    });
+
+    try {
+      const badRes = verifyRelativeMarkdownLinks(tmp);
+      assert.equal(badRes.errors.length, 2, `expected exactly 2 errors, got: ${badRes.errors.join("; ")}`);
+      assert.ok(badRes.errors.some((e) => /broken relative markdown link.*missing-guide\.md/.test(e)));
+      assert.ok(badRes.errors.some((e) => /escapes repository root/.test(e)));
+    } finally {
+      removeTempDir(tmp);
+    }
+  });
+
+  it("ensures compiled dist/adapters/** files contain no leftover <SKILL_DIR> or ./references/ tokens", () => {
+    const adaptersDir = path.join(REPO_ROOT, "dist", "adapters");
+    const files = [];
+    const stack = [adaptersDir];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+        const full = path.join(cur, entry.name);
+        if (entry.isDirectory()) stack.push(full);
+        else if (entry.isFile()) files.push(full);
+      }
+    }
+    assert.ok(files.length >= 7, `expected >= 7 compiled files under dist/adapters/, got ${files.length}`);
+    for (const full of files) {
+      const text = fs.readFileSync(full, "utf8");
+      assert.equal(text.includes("<SKILL_DIR>"), false, `${full} still contains <SKILL_DIR>`);
+      assert.equal(text.includes("./references/"), false, `${full} still contains ./references/`);
+    }
   });
 });
 
@@ -212,6 +261,107 @@ describe("CLI init, doctor, uninstall & --dry-run across all 12 targets", () => 
       const aiderFinal = fs.readFileSync(path.join(dir, ".aider.conf.yml"), "utf8");
       assert.ok(aiderFinal.includes("model: sonnet"), "user aider config must remain intact");
       assert.equal(aiderFinal.includes("# prodseal:start"), false, "aider marker block must be removed");
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("detects drift via doctor --check-drift and restores installed targets cleanly with update without adding unrequested targets", () => {
+    const dir = createTempRepo("cli-drift-update", {
+      "README.md": "# Drift Test\n",
+    });
+
+    try {
+      // 1. Install cursor,claude with instruction marker blocks
+      const initRes = runNode(CLI_PATH, [
+        "init", dir, "--target", "cursor,claude", "--with-instructions", "--yes",
+      ]);
+      assert.equal(initRes.status, 0, initRes.stderr || initRes.stdout);
+
+      // 2. Clean install passes doctor --check-drift
+      const cleanDrift = runNode(CLI_PATH, ["doctor", dir, "--check-drift"]);
+      assert.equal(cleanDrift.status, 0, cleanDrift.stderr || cleanDrift.stdout);
+
+      // 3. Tamper with installed SKILL.md and .cursor/rules/prodseal.mdc
+      const cursorSkillMd = path.join(dir, ".cursor", "skills", "prodseal", "SKILL.md");
+      const cursorRuleMdc = path.join(dir, ".cursor", "rules", "prodseal.mdc");
+      fs.appendFileSync(cursorSkillMd, "\n<!-- tampered skill drift -->\n", "utf8");
+      fs.appendFileSync(cursorRuleMdc, "\n<!-- tampered rule drift -->\n", "utf8");
+
+      // Default doctor passes basic structural check
+      const basicDoc = runNode(CLI_PATH, ["doctor", dir]);
+      assert.equal(basicDoc.status, 0, basicDoc.stderr || basicDoc.stdout);
+
+      // doctor --check-drift fails with exit 1 and reports drift + update hint
+      const failDrift = runNode(CLI_PATH, ["doctor", dir, "--check-drift"]);
+      assert.equal(failDrift.status, 1, "doctor --check-drift must exit 1 on tampered files");
+      assert.match(failDrift.stdout, /drifted/i);
+      assert.match(failDrift.stdout, /prodseal update/i);
+
+      // 4. Run prodseal update and verify only installed targets (cursor,claude) are refreshed
+      const updRes = runNode(CLI_PATH, ["update", dir, "--format", "json", "--yes"]);
+      assert.equal(updRes.status, 0, updRes.stderr || updRes.stdout);
+      const updJson = JSON.parse(updRes.stdout);
+      assert.equal(updJson.ok, true);
+      assert.deepEqual([...updJson.targets].sort(), ["claude", "cursor"]);
+
+      // Must NOT install unrequested targets or new instruction files
+      assert.equal(fs.existsSync(path.join(dir, ".agents")), false, "update must not install unrequested antigravity target");
+      assert.equal(fs.existsSync(path.join(dir, ".windsurf")), false, "update must not install unrequested windsurf target");
+      assert.equal(fs.existsSync(path.join(dir, "GEMINI.md")), false, "update must not add new instruction files");
+      assert.equal(fs.existsSync(path.join(dir, ".github", "copilot-instructions.md")), false);
+
+      // 5. doctor --check-drift passes again after update
+      const postDrift = runNode(CLI_PATH, ["doctor", dir, "--check-drift"]);
+      assert.equal(postDrift.status, 0, postDrift.stderr || postDrift.stdout);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("isolates shared .agents/ installs across init, doctor, and update, enforces doctor --target filtering, and exits 2 on invalid flags/targets", () => {
+    const dir = createTempRepo("cli-shared-agents-flags", {
+      "README.md": "# Shared .agents Test\n",
+    });
+
+    try {
+      // 1. init --target antigravity -> doctor --format json reports ONLY ["antigravity"] -> update --yes does NOT create .continue/rules/prodseal.md
+      const initAg = runNode(CLI_PATH, ["init", dir, "--target", "antigravity", "--yes"]);
+      assert.equal(initAg.status, 0, initAg.stderr || initAg.stdout);
+
+      const docAg = runNode(CLI_PATH, ["doctor", dir, "--format", "json"]);
+      assert.equal(docAg.status, 0, docAg.stderr || docAg.stdout);
+      const docAgJson = JSON.parse(docAg.stdout);
+      assert.equal(docAgJson.ok, true);
+      assert.deepEqual(docAgJson.installedTargets, ["antigravity"]);
+
+      const updAg = runNode(CLI_PATH, ["update", dir, "--yes"]);
+      assert.equal(updAg.status, 0, updAg.stderr || updAg.stdout);
+      assert.equal(
+        fs.existsSync(path.join(dir, ".continue", "rules", "prodseal.md")),
+        false,
+        "update must not create .continue/rules/prodseal.md for antigravity-only install"
+      );
+
+      // 2. doctor --target cursor ignores drifted claude skill
+      const initPair = runNode(CLI_PATH, ["init", dir, "--target", "cursor,claude", "--yes"]);
+      assert.equal(initPair.status, 0, initPair.stderr || initPair.stdout);
+      const claudeSkillMd = path.join(dir, ".claude", "skills", "prodseal", "SKILL.md");
+      fs.appendFileSync(claudeSkillMd, "\n<!-- drifted claude skill -->\n", "utf8");
+
+      const docCursor = runNode(CLI_PATH, ["doctor", dir, "--target", "cursor", "--check-drift", "--format", "json"]);
+      assert.equal(docCursor.status, 0, docCursor.stderr || docCursor.stdout);
+      const docCursorJson = JSON.parse(docCursor.stdout);
+      assert.equal(docCursorJson.ok, true);
+      assert.deepEqual(docCursorJson.installedTargets, ["cursor"]);
+
+      const docClaude = runNode(CLI_PATH, ["doctor", dir, "--target", "claude", "--check-drift", "--format", "json"]);
+      assert.equal(docClaude.status, 1, "doctor --target claude --check-drift must detect tampered claude skill");
+
+      // 3. Strict flag and target validation exits 2
+      assert.equal(runNode(CLI_PATH, ["doctor", dir, "--target", "bogus"]).status, 2);
+      assert.equal(runNode(CLI_PATH, ["init", dir, "--target="]).status, 2);
+      assert.equal(runNode(CLI_PATH, ["update", dir, "--rules-only"]).status, 2);
     } finally {
       removeTempDir(dir);
     }

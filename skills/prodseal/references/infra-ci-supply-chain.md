@@ -60,3 +60,23 @@ Apply whenever a GraphQL server, BFF, or API gateway is present:
 - **Secrets rotation, triage & blast radius:** Separate credentials across `dev`, `staging`, and `prod` environments; document rotation procedures; triage scanner outputs to separate PEM validator regexes and synthetic test placeholders from real leaked keys. If any live secret was committed or leaked in logs/CI, treat it as compromised (**P0**) and rotate/revoke immediately—deleting the line in a new commit does not erase git history.
 - **Centralized observability:** Configure structured JSON logs (with PII/secret redaction filters), RED/USE metrics (rate, errors, duration, saturation), distributed trace correlation IDs, and error tracking (Sentry/OpenTelemetry) with source maps uploaded privately (never exposed publicly in production bundles unless intended).
 - **Actionable alerting & backup verification:** Verify database automated backups/PITR are enabled and restore-tested; ensure alerts fire on sustained 5xx spikes, queue lag, disk/connection saturation, and failed cron/billing jobs without noisy alert fatigue.
+
+---
+
+## 7. SSR/Standalone Runtime Bundles, Reverse Proxies, Active Defense & Wiring Hygiene
+
+- **SSR & standalone bundle isolation (Next.js `standalone`, Nitro/Nuxt, SvelteKit, Remix):**
+  - Boot-test the packaged standalone output **outside the repository root** (e.g., copied into an isolated temp directory) to expose missing traced files, broken relative `process.cwd()` reads (templates, SQL migrations, fonts, `public/`), and missing native bindings before shipping.
+  - Prune build-only or unused cross-platform ORM query engines from final container images, and verify middleware/proxy adapters only invoke APIs supported by the deployed runtime target (Node vs Edge).
+- **Reverse-proxy & TLS interlocks (`TRUST_PROXY`, `Secure` cookies, HSTS):**
+  - Pin trusted proxy hop counts (`TRUST_PROXY`) strictly to known ingress proxies—never honor arbitrary client-supplied `X-Forwarded-For` or `X-Forwarded-Proto` headers directly from the internet.
+  - Align `Secure` session cookies and `Strict-Transport-Security` with TLS termination: prevent plain-HTTP LAN/preview deployments from silently dropping cookies or locking out local healthchecks, while enforcing `Secure` unconditionally in HTTPS production deployments behind proxies.
+- **Proxy host normalization, request smuggling (`CL.TE` / `TE.CL`) & edge cache poisoning:**
+  - Reject ambiguous requests carrying both `Content-Length` and `Transfer-Encoding` or duplicate `Host` headers at the ingress proxy, and normalize URL path traversal segments (`/admin/../public`, `/%2e%2e/`) before evaluating proxy ACLs so path-prefix auth cannot be bypassed.
+  - Key edge/CDN caches strictly on normalized paths + allowlisted query parameters and strip unkeyed override headers (`X-Forwarded-Host`, `X-Original-URL`, `X-Rewrite-URL`) from untrusted clients.
+- **Active-defense & auto-ban safety:**
+  - Automated IP bans, WAF throttles, and fail2ban hooks MUST exclude loopback (`127.0.0.1`, `::1`), internal healthchecks, and operator recovery endpoints via immutable allowlists so attackers cannot spoof headers to self-DoS health probes or lock out admins.
+  - Enforce bounded ban-map sizes and finite TTLs (preventing unbounded memory growth), validate IP syntax strictly (`net.isIP`) before passing to firewall actions, and execute firewall tools via argument arrays (`execFile` without shell interpolation).
+- **Unpredictable temporary files (`CWE-377` — `predictable-temp-file-path`):** Never create or open hardcoded paths inside shared world-writable temp directories; generate exclusive directories with `fs.mkdtempSync(path.join(os.tmpdir(), "app-"))`, Python `tempfile.TemporaryDirectory()`, or Go `os.MkdirTemp` with `0700`/`0600` permissions to block symlink race attacks.
+- **Docs, adapter & relative-link wiring verification:** Run CI verification ensuring relative markdown links in README/playbooks/runbooks resolve to real files in the repo, CLI/CI flags match actual scripts (e.g. single-pass `--sarif-out` / `--markdown-out` in `prodseal scan`), and compiled adapters remain drift-free (`prodseal doctor --check-drift`).
+

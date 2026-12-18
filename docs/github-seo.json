@@ -20,11 +20,11 @@
     "static-analysis",
     "sarif",
     "wcag",
-    "core-web-vitals",
     "owasp",
-    "production-readiness",
-    "cli",
-    "devtools"
+    "devsecops",
+    "api-security",
+    "smart-contract-audit",
+    "production-readiness"
   ],
   "npmKeywords": [
     "prodseal",
@@ -48,6 +48,10 @@
     "roo-code",
     "mcp",
     "owasp",
+    "devsecops",
+    "api-security",
+    "smart-contract-audit",
+    "web3-security",
     "wcag",
     "accessibility",
     "core-web-vitals",
@@ -94,11 +98,11 @@
           "static-analysis",
           "sarif",
           "wcag",
-          "core-web-vitals",
           "owasp",
-          "production-readiness",
-          "cli",
-          "devtools"
+          "devsecops",
+          "api-security",
+          "smart-contract-audit",
+          "production-readiness"
         ]
       }
     }
@@ -112,7 +116,7 @@
     {
       "channel": "npm Registry",
       "target": "https://www.npmjs.com/package/prodseal",
-      "action": "Publish prodseal@1.0.0 with provenance (npm publish --provenance --access public) after CI matrix passes on Linux, Windows, and macOS."
+      "action": "Publish prodseal@1.2.0 with provenance (npm publish --provenance --access public) after CI matrix passes on Linux, Windows, and macOS."
     },
     {
       "channel": "skills.sh / Open Agent Skills Directory",
@@ -137,7 +141,7 @@
     {
       "channel": "GitHub Actions Marketplace",
       "target": "action.yml",
-      "action": "Tag release v1.0.0 and v1 floating tag, attach dist/claude-skill.zip as a GitHub Release asset, and publish action.yml to GitHub Marketplace."
+      "action": "Tag release v1.2.0 and v1 floating tag, attach dist/claude-skill.zip as a GitHub Release asset, and publish action.yml to GitHub Marketplace."
     },
     {
       "channel": "Curated Awesome Lists",

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runDomAuditCli } from "../src/dom-runner.mjs";
-import { runDoctorCli, runInitCli, runUninstallCli } from "../src/installer.mjs";
+import { runDoctorCli, runInitCli, runUninstallCli, runUpdateCli } from "../src/installer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(__dirname, "..");
@@ -11,7 +11,7 @@ const PACKAGE_ROOT = path.resolve(__dirname, "..");
 function readPackageVersion() {
   const pkgPath = path.join(PACKAGE_ROOT, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-  return pkg.version || "1.1.0";
+  return pkg.version || "1.2.0";
 }
 
 function printHelp(version) {
@@ -28,7 +28,8 @@ function printHelp(version) {
       "  dom-audit <url>   Run live headless DOM probe (--viewport mobile|tablet|laptop|desktop|both|all|WxH,...)",
       "  dom-probe <url>   Alias for dom-audit",
       "  init [dir]        Install ProdSeal skills, rule adapters, and optional marker blocks across 12 AI platforms",
-      "  doctor [dir]      Verify installed ProdSeal skills, adapters, and marker blocks",
+      "  update [dir]      Refresh installed ProdSeal skills, rule adapters, and existing marker blocks",
+      "  doctor [dir]      Verify installed ProdSeal skills, adapters, and marker blocks (--check-drift)",
       "  uninstall [dir]   Remove ProdSeal skills, rule adapters, and bounded marker blocks non-destructively",
       "",
       "Global options:",
@@ -39,6 +40,7 @@ function printHelp(version) {
       "  npx prodseal scan .",
       "  npx prodseal scan . --format sarif --fail-on p0",
       "  npx prodseal init --target cursor,claude --with-instructions",
+      "  npx prodseal update && npx prodseal doctor --check-drift",
       "  npx prodseal dom-audit https://example.com --viewport 375x812,1280x800 --format json",
       "",
     ].join("\n")
@@ -97,6 +99,10 @@ export async function runCli(argv = process.argv.slice(2)) {
 
   if (command === "init") {
     return runInitCli(rest);
+  }
+
+  if (command === "update") {
+    return runUpdateCli(rest);
   }
 
   if (command === "doctor") {

@@ -871,6 +871,200 @@
     }
   }
 
+  // --- 11. ARIA-Hidden Focusable Descendant Traps ---
+  const prefixByEl = new WeakMap();
+  for (const item of collected) prefixByEl.set(item.el, item.prefix);
+
+  function attr(el, name) {
+    return el && typeof el.getAttribute === "function" ? el.getAttribute(name) : null;
+  }
+
+  function isHiddenFromFocus(el) {
+    let cur = el;
+    let guard = 0;
+    while (cur && cur.nodeType === 1 && guard < 120) {
+      guard += 1;
+      const st = getStyle(cur);
+      if (!st || st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse") return true;
+      if (typeof cur.hasAttribute === "function") {
+        if (cur.hasAttribute("hidden") || cur.hasAttribute("inert")) return true;
+        if (String(cur.tagName || "").toUpperCase() === "DIALOG" && !cur.hasAttribute("open")) return true;
+      }
+      cur = getParentAcrossShadow(cur);
+    }
+    return false;
+  }
+
+  function isFocusableControlForAria(el) {
+    if (el.disabled === true || (typeof el.hasAttribute === "function" && el.hasAttribute("disabled"))) return false;
+    const rawTab = attr(el, "tabindex");
+    const tabTrim = rawTab !== null ? String(rawTab).trim() : null;
+    const tabNum = tabTrim !== null && /^-?\d+$/.test(tabTrim) ? parseInt(tabTrim, 10) : NaN;
+    if (tabTrim === "-1" || (!Number.isNaN(tabNum) && tabNum < 0)) return false;
+
+    const tag = String(el.tagName || "").toUpperCase();
+    if (tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") return true;
+    if (tag === "A" && typeof el.hasAttribute === "function" && el.hasAttribute("href")) return true;
+    if (tag === "INPUT") return String(attr(el, "type") || "text").trim().toLowerCase() !== "hidden";
+    return tabTrim !== null && !Number.isNaN(tabNum) && tabNum >= 0;
+  }
+
+  const ariaHiddenFocusable = [];
+  for (const { el, prefix } of collected) {
+    if (ariaHiddenFocusable.length >= 20) break;
+    if (!isFocusableControlForAria(el) || isHiddenFromFocus(el)) continue;
+
+    let cur = el;
+    let guard = 0;
+    let ariaHiddenAnc = null;
+    while (cur && cur.nodeType === 1 && guard < 120) {
+      guard += 1;
+      if (attr(cur, "aria-hidden") === "true") {
+        ariaHiddenAnc = cur;
+        break;
+      }
+      cur = getParentAcrossShadow(cur);
+    }
+    if (ariaHiddenAnc) {
+      ariaHiddenFocusable.push({
+        selector: selectorFor(el, prefix),
+        ariaHiddenAncestorSelector: selectorFor(ariaHiddenAnc, prefixByEl.get(ariaHiddenAnc) || ""),
+        tag: String(el.tagName || "").toLowerCase(),
+      });
+    }
+  }
+
+  // --- 12. Non-Semantic Clickable <div> / <span> Elements ---
+  const INTERACTIVE_ROLES = new Set([
+    "button", "link", "tab", "menuitem", "switch",
+    "checkbox", "radio", "option", "combobox", "slider", "textbox",
+  ]);
+  const nonSemanticClickables = [];
+  for (const { el, prefix } of collected) {
+    if (nonSemanticClickables.length >= 20) break;
+    const tag = String(el.tagName || "").toUpperCase();
+    if ((tag !== "DIV" && tag !== "SPAN") || !isActuallyVisible(el)) continue;
+
+    const roleRaw = String(attr(el, "role") || "").trim().toLowerCase();
+    if (roleRaw && roleRaw.split(/\s+/).some((r) => INTERACTIVE_ROLES.has(r))) continue;
+
+    const hasOnclick = (typeof el.hasAttribute === "function" && el.hasAttribute("onclick")) || typeof el.onclick === "function";
+    const hasDataClickable = typeof el.hasAttribute === "function" && el.hasAttribute("data-clickable");
+    const rawTab = attr(el, "tabindex");
+    const tabTrim = rawTab !== null ? String(rawTab).trim() : null;
+    const tabNum = tabTrim !== null && /^-?\d+$/.test(tabTrim) ? parseInt(tabTrim, 10) : NaN;
+    const hasNonNegTabindex = tabTrim !== null && tabTrim !== "-1" && !Number.isNaN(tabNum) && tabNum >= 0;
+
+    if (hasOnclick || hasDataClickable || hasNonNegTabindex) {
+      const reasons = [];
+      if (hasOnclick) reasons.push("onclick");
+      if (hasDataClickable) reasons.push("data-clickable");
+      if (hasNonNegTabindex) reasons.push(`tabindex=${tabTrim}`);
+      nonSemanticClickables.push({
+        selector: selectorFor(el, prefix),
+        reason: reasons.join(", "),
+        textPreview: String(el.textContent || "").trim().slice(0, 40),
+      });
+    }
+  }
+
+  // --- 13. Browser Security Signals (Mixed Content, Missing SRI, Password Autocomplete) ---
+  let pageUrl = null;
+  try {
+    if (win.location && win.location.href) pageUrl = new URL(String(win.location.href));
+  } catch (err) {
+    void err;
+  }
+
+  function queryAllSafe(rootNode, selector) {
+    if (!rootNode || typeof rootNode.querySelectorAll !== "function") return [];
+    try {
+      return Array.from(rootNode.querySelectorAll(selector) || []);
+    } catch (err) {
+      return err ? [] : [];
+    }
+  }
+
+  const rawScriptNodes = [];
+  const seenScriptNodes = new Set();
+  for (const s of [...queryAllSafe(doc, "script[src]"), ...queryAllSafe(doc.head, "script[src]")]) {
+    if (s && !seenScriptNodes.has(s)) {
+      seenScriptNodes.add(s);
+      rawScriptNodes.push(s);
+    }
+  }
+
+  const mixedContentUrls = [];
+  const seenMixedKeys = new Set();
+  const MEDIA_MIXED_TAGS = new Set(["IMG", "IFRAME", "VIDEO", "AUDIO", "SOURCE"]);
+
+  function recordMixedUrl(el, attrName, prefix = "") {
+    if (!el || mixedContentUrls.length >= 15) return;
+    const raw = attr(el, attrName);
+    const trimmed = raw ? String(raw).trim() : "";
+    if (!/^http:\/\//i.test(trimmed)) return;
+    const sel = selectorFor(el, prefix);
+    const key = `${sel}|${trimmed}`;
+    if (!seenMixedKeys.has(key)) {
+      seenMixedKeys.add(key);
+      mixedContentUrls.push({ selector: sel, url: trimmed.slice(0, 200) });
+    }
+  }
+
+  if (pageUrl && pageUrl.protocol === "https:") {
+    for (const { el, prefix } of collected) {
+      if (mixedContentUrls.length >= 15) break;
+      if (!MEDIA_MIXED_TAGS.has(String(el.tagName || "").toUpperCase())) continue;
+      recordMixedUrl(el, "src", prefix);
+      recordMixedUrl(el, "href", prefix);
+    }
+    for (const s of rawScriptNodes) recordMixedUrl(s, "src");
+    const linkCandidates = [
+      ...queryAllSafe(doc, 'link[rel="stylesheet"]'),
+      ...queryAllSafe(doc, "link[href]"),
+      ...queryAllSafe(doc.head, 'link[rel="stylesheet"]'),
+      ...queryAllSafe(doc.head, "link[href]"),
+    ];
+    for (const lnk of linkCandidates) {
+      if (mixedContentUrls.length >= 15) break;
+      const rel = String(attr(lnk, "rel") || "").toLowerCase().split(/\s+/);
+      if (rel.includes("stylesheet")) recordMixedUrl(lnk, "href");
+    }
+  }
+
+  const externalScriptsMissingSri = [];
+  for (const s of rawScriptNodes) {
+    if (externalScriptsMissingSri.length >= 15) break;
+    const rawSrc = String(attr(s, "src") || "").trim();
+    if (!rawSrc) continue;
+    let resolved = null;
+    try {
+      resolved = pageUrl ? new URL(rawSrc, pageUrl.href) : new URL(rawSrc);
+    } catch (err) {
+      void err;
+    }
+    if (!resolved || (resolved.protocol !== "http:" && resolved.protocol !== "https:")) continue;
+    if (pageUrl && (pageUrl.protocol === "http:" || pageUrl.protocol === "https:") && resolved.origin === pageUrl.origin) {
+      continue;
+    }
+    if (!String(attr(s, "integrity") || "").trim()) {
+      externalScriptsMissingSri.push({ src: rawSrc.slice(0, 200), crossorigin: attr(s, "crossorigin") || null });
+    }
+  }
+
+  const passwordInputsMissingAutocomplete = [];
+  for (const { el, prefix } of collected) {
+    if (passwordInputsMissingAutocomplete.length >= 15) break;
+    if (String(el.tagName || "").toUpperCase() !== "INPUT") continue;
+    if (String(attr(el, "type") || "").trim().toLowerCase() !== "password") continue;
+    if (!isActuallyVisible(el)) continue;
+    if (!String(attr(el, "autocomplete") || "").trim()) {
+      passwordInputsMissingAutocomplete.push({ selector: selectorFor(el, prefix), name: attr(el, "name") || null });
+    }
+  }
+
+  const securitySignals = { mixedContentUrls, externalScriptsMissingSri, passwordInputsMissingAutocomplete };
+
   const rootOverflowX = docEl ? getStyle(docEl).overflowX : "visible";
   const bodyOverflowX = body ? getStyle(body).overflowX : "visible";
   const hasHorizontalOverflow = scrollWidth > vw + 1 || overflowCulprits.length > 0;
@@ -914,6 +1108,12 @@
       renderBlockingScripts: renderBlockingScripts.length,
       dialogIssues: dialogIssues.length,
       a11yIssues: a11yIssueCount,
+      ariaHiddenFocusable: ariaHiddenFocusable.length,
+      nonSemanticClickables: nonSemanticClickables.length,
+      securitySignals:
+        mixedContentUrls.length +
+        externalScriptsMissingSri.length +
+        passwordInputsMissingAutocomplete.length,
       lcpMs: performanceMetrics.lcpMs,
       cls: performanceMetrics.cls,
     },
@@ -928,6 +1128,9 @@
     aboveFoldLazyImages,
     renderBlockingScripts,
     dialogIssues,
+    ariaHiddenFocusable,
+    nonSemanticClickables,
+    securitySignals,
     performance: performanceMetrics,
     a11y: {
       htmlLang: docEl ? docEl.getAttribute("lang") || null : null,

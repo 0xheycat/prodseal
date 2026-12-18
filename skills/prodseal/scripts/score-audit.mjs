@@ -32,9 +32,9 @@ function readScorerVersion() {
       if (pkg && typeof pkg.version === "string") return pkg.version;
     }
   } catch {
-    return "1.1.0";
+    return "1.2.0";
   }
-  return "1.1.0";
+  return "1.2.0";
 }
 
 const SEVERITY_PENALTY = Object.freeze({
@@ -117,6 +117,7 @@ function collectAllFindings(scanReport, extraFindings) {
           pillar: normalizePillar(f.pillar, rule),
           bucket: f.bucket || getRuleMeta(rule).bucket,
           location: f.location || "",
+          fingerprint: typeof f.fingerprint === "string" ? f.fingerprint : "",
         });
       }
     } else if (scanReport.findings && typeof scanReport.findings === "object") {
@@ -132,6 +133,7 @@ function collectAllFindings(scanReport, extraFindings) {
             pillar: normalizePillar(f.pillar, rule),
             bucket,
             location: f.location || "",
+            fingerprint: typeof f.fingerprint === "string" ? f.fingerprint : "",
           });
         }
       }
@@ -148,6 +150,7 @@ function collectAllFindings(scanReport, extraFindings) {
         pillar: normalizePillar(f.pillar, rule),
         bucket: f.bucket || getRuleMeta(rule).bucket,
         location: f.location || "",
+        fingerprint: typeof f.fingerprint === "string" ? f.fingerprint : "",
       });
     }
   }
@@ -168,7 +171,46 @@ export function scoreAudit(scanReport = {}, externalGates = {}) {
       ? externalGates.extraFindings
       : [];
 
+  const rawTriaged =
+    externalGates && typeof externalGates === "object" && Array.isArray(externalGates.triagedSafe)
+      ? externalGates.triagedSafe
+      : [];
+  const validTriaged = [];
+  for (const entry of rawTriaged) {
+    if (!entry || typeof entry !== "object") continue;
+    const reason = typeof entry.reason === "string" ? entry.reason.trim() : "";
+    if (reason.length < 8) continue;
+    const fingerprint = typeof entry.fingerprint === "string" ? entry.fingerprint.trim() : "";
+    const rule = typeof entry.rule === "string" ? entry.rule.trim() : "";
+    const location = typeof entry.location === "string" ? entry.location.trim() : "";
+    if (!fingerprint && !(rule && location)) continue;
+    validTriaged.push({ fingerprint, rule, location, reason });
+  }
+
   const allFindings = collectAllFindings(scanReport, extraFindings);
+  const activeFindings = [];
+  const matchedTriagedList = [];
+
+  for (const item of allFindings) {
+    const matched = validTriaged.find((t) => {
+      if (t.fingerprint) {
+        return Boolean(item.fingerprint) && item.fingerprint === t.fingerprint && (!t.rule || item.rule === t.rule);
+      }
+      return Boolean(t.rule && t.location && item.rule === t.rule && item.location === t.location);
+    });
+    if (matched) {
+      matchedTriagedList.push({
+        rule: item.rule,
+        severity: item.severity,
+        pillar: item.pillar,
+        location: item.location,
+        fingerprint: item.fingerprint || "",
+        reason: matched.reason,
+      });
+    } else {
+      activeFindings.push(item);
+    }
+  }
 
   const severityCounts = { P0: 0, P1: 0, P2: 0, P3: 0 };
   const pillarState = {};
@@ -185,7 +227,7 @@ export function scoreAudit(scanReport = {}, externalGates = {}) {
     };
   }
 
-  for (const item of allFindings) {
+  for (const item of activeFindings) {
     severityCounts[item.severity] = (severityCounts[item.severity] || 0) + 1;
     const ps = pillarState[item.pillar];
     if (!ps) continue;
@@ -288,7 +330,9 @@ export function scoreAudit(scanReport = {}, externalGates = {}) {
     verdict,
     reasons,
     severityCounts,
-    totalFindings: allFindings.length,
+    totalFindings: activeFindings.length,
+    triagedSafe: matchedTriagedList,
+    triagedSafeCount: matchedTriagedList.length,
     pillars,
     gates,
     gateSummary: {
@@ -312,6 +356,7 @@ export function formatScoreReport(result, format = "text") {
       `- **Verdict:** **${result.verdict}**`,
       `- **Total Score:** **${result.totalScore} / ${result.maxScore}**${result.capped ? ` _(capped from ${result.rawTotal} due to blocker)_` : ""}`,
       `- **Findings:** P0: ${result.severityCounts.P0} · P1: ${result.severityCounts.P1} · P2: ${result.severityCounts.P2} · P3: ${result.severityCounts.P3}`,
+      ...(result.triagedSafeCount > 0 ? [`- **Triaged Safe:** ${result.triagedSafeCount}`] : []),
       "",
       "| Pillar | Score | Max | Findings |",
       "| :--- | ---: | ---: | ---: |",
@@ -326,6 +371,12 @@ export function formatScoreReport(result, format = "text") {
         lines.push(`- ${r}`);
       }
     }
+    if (result.triagedSafeCount > 0 && Array.isArray(result.triagedSafe) && result.triagedSafe.length > 0) {
+      lines.push("", `### Triaged Safe (${result.triagedSafeCount})`);
+      for (const t of result.triagedSafe) {
+        lines.push(`- \`${t.rule}\` (${t.severity}) \`${t.location || "(no location)"}\` — ${t.reason}`);
+      }
+    }
     return `${lines.join("\n")}\n`;
   }
 
@@ -334,6 +385,7 @@ export function formatScoreReport(result, format = "text") {
     `Verdict: ${result.verdict}`,
     `Total Score: ${result.totalScore} / ${result.maxScore}${result.capped ? ` (capped from ${result.rawTotal})` : ""}`,
     `Severity Counts: P0=${result.severityCounts.P0} P1=${result.severityCounts.P1} P2=${result.severityCounts.P2} P3=${result.severityCounts.P3}`,
+    ...(result.triagedSafeCount > 0 ? [`Triaged Safe: ${result.triagedSafeCount}`] : []),
     "",
     "--- Pillars ---",
   ];
@@ -347,6 +399,12 @@ export function formatScoreReport(result, format = "text") {
     lines.push("", "--- Verdict Basis ---");
     for (const r of result.reasons) {
       lines.push(`  • ${r}`);
+    }
+  }
+  if (result.triagedSafeCount > 0 && Array.isArray(result.triagedSafe) && result.triagedSafe.length > 0) {
+    lines.push("", `--- Triaged Safe (${result.triagedSafeCount}) ---`);
+    for (const t of result.triagedSafe) {
+      lines.push(`  • [${t.severity}][${t.rule}] ${t.location || "(no location)"} — ${t.reason}`);
     }
   }
   return `${lines.join("\n")}\n`;

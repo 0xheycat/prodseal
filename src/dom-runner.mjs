@@ -682,7 +682,14 @@ export async function runDomAudit(url, options = {}) {
     await cdp.send("Network.enable", {}, sessionId);
 
     const results = {};
-    for (const vp of selectedViewports) {
+    for (let vpIdx = 0; vpIdx < selectedViewports.length; vpIdx += 1) {
+      const vp = selectedViewports[vpIdx];
+      if (vpIdx > 0) {
+        const blankTimeoutMs = Math.min(timeoutMs, 10000);
+        const blankLoadPromise = cdp.waitForEvent("Page.loadEventFired", sessionId, blankTimeoutMs);
+        await cdp.send("Page.navigate", { url: "about:blank" }, sessionId, blankTimeoutMs);
+        await blankLoadPromise;
+      }
       await cdp.send(
         "Emulation.setDeviceMetricsOverride",
         {
@@ -817,20 +824,21 @@ function parseDomArgs(argv) {
       opts.format = val;
     } else if (arg === "--json") {
       opts.format = "json";
-    } else if (arg === "--timeout") {
-      const val = Number(argv[i + 1]);
+    } else if (arg === "--timeout" || arg.startsWith("--timeout=")) {
+      const raw = arg === "--timeout" ? argv[i + 1] : arg.slice("--timeout=".length);
+      const val = raw !== undefined && String(raw).trim() !== "" ? Number(raw) : NaN;
       if (!Number.isFinite(val) || val < 1000) {
         throw new Error("Invalid --timeout value (minimum 1000ms).");
       }
       opts.timeout = val;
-      i += 1;
-    } else if (arg === "--chrome-path") {
-      const val = argv[i + 1];
-      if (!val) {
+      if (arg === "--timeout") i += 1;
+    } else if (arg === "--chrome-path" || arg.startsWith("--chrome-path=")) {
+      const val = arg === "--chrome-path" ? argv[i + 1] : arg.slice("--chrome-path=".length);
+      if (!val || val.trim() === "" || (arg === "--chrome-path" && val.startsWith("-"))) {
         throw new Error("Missing value for --chrome-path");
       }
       opts.chromePath = val;
-      i += 1;
+      if (arg === "--chrome-path") i += 1;
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown flag "${arg}" for prodseal dom-audit`);
     } else if (!opts.url) {
@@ -877,10 +885,11 @@ export async function runDomAuditCli(argv) {
         "Run the ProdSeal live DOM, WCAG 2.2 AA contrast, occlusion, touch-target, and CWV probe via headless Chrome/Edge CDP.",
         "",
         "Options:",
-        "  --viewport <spec>                mobile|tablet|laptop|desktop|both|all|WxH,... (default: both)",
-        "  --format text|json               Output format (default: text)",
-        "  --timeout <ms>                   Navigation and probe timeout in ms (default: 30000)",
-        "  --chrome-path <path>             Explicit Chrome/Edge/Chromium executable path",
+        "  --viewport, -v <spec>            mobile|tablet|laptop|desktop|both|all|WxH,... (default: both; supports --viewport=<spec>)",
+        "  --format text|json               Output format (default: text; supports --format=<fmt>)",
+        "  --json                           Shorthand for --format json",
+        "  --timeout <ms>                   Navigation and probe timeout in ms (default: 30000; supports --timeout=<ms>)",
+        "  --chrome-path <path>             Explicit Chrome/Edge/Chromium executable path (supports --chrome-path=<path>)",
         "  -h, --help                       Show this help",
         "",
       ].join("\n")

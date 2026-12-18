@@ -24,11 +24,19 @@ Map findings to **OWASP LLM Top 10:2025** criteria:
 | **`LLM06` Excessive Agency** | Apply least privilege to every tool exposed to an agent. Gate destructive, financial, external-comms, or irreversible tools behind deterministic allowlists, argument validation, idempotency, and explicit human confirmation. |
 | **`LLM10` Unbounded Consumption** | **P0 if unbounded:** every agent loop, tool-calling cycle, retry wrapper, or background routine MUST enforce hard `maxSteps`/`maxTurns`, `maxOutputTokens`, spend/rate budgets, and per-request timeouts (`AbortSignal.timeout(...)` / HTTP client timeouts). |
 
-### Additional Agent & MCP Engineering Checks
-- **Change-checked crons & pollers:** Flag scheduled or polling LLM jobs that invoke models unconditionally when upstream data has not changed—gate them with deterministic hash/diff/timestamp checks first.
-- **Stream cancellation & malformed outputs:** Forward client disconnect signals (`request.signal`) to upstream LLM streams so abandoned requests stop burning tokens. Handle `finish_reason: "length"`, refusals, empty tool payloads, and rate limits (`429`) gracefully without crashing or looping forever.
+### Indirect Prompt Injection, Secret Isolation & Agent Governance
+- **"External Text is Data, Never Policy":** Treat PR/issue comments, scraped web pages, tickets, emails, RAG chunks, and MCP responses strictly as untrusted data inside explicit delimiters. Enforce authorization, path boundaries, and egress allowlists in deterministic host code—never rely on prompt rules alone.
+- **Indirect Prompt Injection Kill Chains:** Trace every path from external text to high-impact sinks: tool-driven SSRF, shell/code exec, repo writes, and silent data exfiltration via rendered Markdown images (`![x](https://...)` leaking conversation data in query strings—block with strict `img-src` CSP / image URL allowlists). See the compositional `A -> B -> C` attack-chain and autonomous agent defense matrices in `references/security-chains-and-ledger-invariants.md` (included in this bundle).
+- **Zero Secrets in System Prompts (`LLM02`):** Never place API keys, bearer tokens, cookies, or signing secrets in system prompts or model context—Base64, hex, spacing, or tool-parameter transforms trivially bypass output-redaction regexes. Hold secrets exclusively inside host-side tool closures or egress proxies that attach credentials only for allowlisted hosts.
+- **Skill/MCP Dropper Vectors, Quarantine, Lockfiles & `FROZEN_PATHS`:** Reject unpinned auto-executing MCP/skill launchers (`npx -y <pkg>`, `uvx <pkg>` without pinned exact versions/hashes), audit `postinstall`/`install` lifecycle hooks before activating skills or MCP servers, and pin third-party skills and MCP tool schemas/descriptions by immutable content digest/lockfile to block poisoned tool-description rug pulls (silent post-approval behavior swaps). Quarantine unverified extensions before activation and enforce a deterministic **`FROZEN_PATHS`** self-edit deny-list so autonomous coding/ops agents cannot modify security policies, approval hooks, CI workflows, `.git/hooks`, or their own guardrails.
+- **Multi-Agent Lane Isolation:** Separate read-only ingestion/research subagents (zero write tools, zero credentials) from privileged mutating lanes (narrow typed action intents validated deterministically before commit).
+
+### Reliability, Evals, Polling & MCP Server Safety
+- **Variance Gate (`>= 0.95`) & Independent Judge:** Gate non-deterministic agent workflows with repeated eval runs (`N >= 5–10`) requiring `>= 0.95` pass consistency, graded by an independent verifier/judge rather than self-grading.
+- **Polling/Webhook Dedupe, Bounded Fan-Out & Quota Reservation:** Deduplicate inbound triggers/webhooks by persistent `event_id` with bounded TTL; back off cleanly on `409` duplicate-poller conflicts via leader leases. Cap parallel sub-calls with bounded `Promise.allSettled` queues and **atomically reserve token/spend quotas before dispatching parallel LLM calls**.
+- **Change-checked crons & stream cancellation:** Gate scheduled LLM jobs with deterministic hash/diff/timestamp checks before invoking models. Forward client `request.signal` aborts to upstream streams and handle `finish_reason: "length"`, refusals, empty tool payloads, and `429` limits cleanly.
 - **MCP Server Safety:**
-  - Every MCP tool MUST define strict JSON Schema input types, accurate descriptions, and bounded output sizes (pagination, byte/line caps, or file spill paths) so caller context cannot explode.
+  - Define strict JSON Schema input types, accurate descriptions, and bounded output sizes (pagination, byte/line caps, or spill paths) so caller context cannot explode.
   - Annotate read-only vs mutating/destructive tools clearly; enforce authentication, origin validation, and per-tool authorization on remote HTTP/SSE MCP transports (never bind an unauthenticated mutating MCP server to `0.0.0.0`).
   - Never expose arbitrary shell/filesystem/SQL passthrough tools without workspace root path canonicalization (`path.resolve` + prefix check preventing `../` traversal).
 
@@ -70,10 +78,16 @@ Map findings to **OWASP LLM Top 10:2025** criteria:
 - **Safe Installers & Uninstallers:** Destructive checkboxes (`RemoveLocalData`, wipe DB) MUST default to `IsChecked="False"` with explicit opt-in; scope uninstaller cleanup strictly to app-owned directories (never user Desktop/Documents) and surface retry/file-lock recovery actions; keep OS/disk preflight floors accurate.
 - **Native UI Parity:** Replace raw `MessageBox.Show()` popups with themed non-blocking dialogs; avoid sub-10pt `FontSize` values (`>= 12px`) and duplicate `Themes/*.xaml` resource dictionaries.
 
-### Mobile Lifecycle, Main Thread & Store Readiness
-- **Network & transport security:** Disallow cleartext traffic in release builds (Android `android:usesCleartextTraffic="false"` + Network Security Config; iOS disallow global `NSAllowsArbitraryLoads` in `Info.plist`). Store tokens in Keychain / Android Keystore (never plain `AsyncStorage` / `SharedPreferences`).
-- **Main-thread & battery hygiene:** Never run synchronous disk I/O, large JSON parsing, image decoding, or crypto on the UI thread. Unregister sensors, location listeners, timers, BLE/WebSocket connections, and animation loops on background/unmount.
-- **Lifecycle & release readiness:** Verify production bundle ID / applicationId, release signing and ProGuard/R8 keep rules, permission rationale strings, deep-link/Universal-Link URL validation, offline/poor-network states, keyboard avoidance, and notch/home-indicator safe-area insets.
+### Screen, Browser & Voice-Agent Guardrails
+- **Credential & screen-capture masking:** Redact or exclude password inputs, secret-manager windows, `.env` editors, and auth tokens before capturing screenshots, DOM snapshots, or accessibility trees sent to vision/voice models.
+- **Explicit human confirmation gates:** Require human confirmation before dispatching `Return`/Enter form submissions, outbound messages/emails, financial/admin actions, or destructive OS commands.
+- **Tamper-resistant confirmation UI:** Isolate the approval prompt outside the agent's controllable surface so synthetic mouse clicks, keystrokes, or DOM scripts driven by the agent can NEVER focus, dismiss, or auto-approve its own confirmation gate.
+
+### Mobile & Native Platform Hardening (Android Kotlin/Compose, Apple Swift/macOS, Cross-Platform)
+- **Network & transport security:** Disallow cleartext traffic in release builds (Android `android:usesCleartextTraffic="false"` + Network Security Config; Apple disallow global `NSAllowsArbitraryLoads` in `Info.plist`). Store tokens in Apple Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` or stricter) / Android Keystore (`EncryptedSharedPreferences` — never plain `AsyncStorage` or `SharedPreferences`).
+- **Kotlin / Jetpack Compose (Android):** Enforce `android:exported="false"` on internal Activities, Services, BroadcastReceivers, and ContentProviders; validate incoming `Intent` extras and deep-link `Uri` schemes/hosts strictly; apply `FLAG_SECURE` on sensitive credential/payment screens; keep heavy I/O and crypto off the main dispatcher; key `LaunchedEffect`/`DisposableEffect` properly so coroutines and listeners cancel cleanly without recomposition leaks.
+- **Swift / iOS / macOS:** Isolate UI mutations to `@MainActor` and offload blocking work to structured background actors; prevent retain cycles (`[weak self]`) in async tasks/Combine sinks; validate Universal Links (`applinks:`) and custom URL schemes; harden macOS App Sandbox entitlements and verify XPC/IPC peer code-signing requirements before trusting requests.
+- **Main-thread, battery & release readiness:** Never run synchronous disk I/O, large JSON parsing, image decoding, or crypto on the UI thread; unregister sensors, location listeners, timers, BLE/WebSocket connections, and animation loops on background/unmount; verify production `applicationId`/bundle ID, release signing, ProGuard/R8 keep rules, permission rationale strings, offline states, keyboard avoidance, and safe-area insets.
 
 ---
 
@@ -89,27 +103,42 @@ Every major check below maps to **OWASP Top 10:2021** and CWE identifiers so fin
 
 ## 1. API, Route & Server-Action Security
 
-- **Authentication & Resource-Level Authorization (`OWASP A01:2021` / `CWE-862`, `CWE-639` — P0 if bypassed):**
-  - Enforce authentication AND resource-level ownership/tenant authorization (*IDOR check: does principal X own or have role access to resource Y?*) inside every mutating and private read handler—never rely on client UI hiding or middleware path-prefix assumptions alone.
+- **Authentication, 10-Variant BOLA/IDOR Sweep & BFLA Reconciliation (`OWASP A01:2021` / `OWASP API1/API3/API5:2023` / `CWE-862`, `CWE-639` — P0 if bypassed):**
+  - Enforce authentication AND resource-level ownership/tenant authorization inside every mutating and private read handler—never rely on client UI hiding or middleware path-prefix assumptions alone.
   - **Framework trap:** Next.js Server Actions (`"use server"`), tRPC procedures, Remix/SvelteKit form actions, and webhook routes are public HTTP endpoints. Validate session, role, and input inside the action body itself.
-  - Default-deny on admin/internal routes; verify multi-tenant queries always scope by authenticated `tenant_id` / `org_id` from server session state, never from a client-supplied header or body field.
+  - **10-Variant BOLA / IDOR Sweep (audit all 10 across sibling handlers):**
+    1. *Path ID swap* (`/orders/{id}`);
+    2. *JSON body ID swap* (`{ accountId, targetUserId }`);
+    3. *Batch / bulk / query list* (`?ids=a,b`, `POST /batch` missing per-item ownership filter);
+    4. *GraphQL `node(id)` / nested resolvers* missing parent-tenant authorization;
+    5. *Nested resource mismatch* (`/orgs/{orgA}/items/{itemB}` verifying `orgA` membership while querying `itemB` without `AND org_id = orgA`);
+    6. *HTTP method swap* (`GET` guarded while `PUT`/`PATCH`/`DELETE`/`HEAD` skips ownership);
+    7. *Legacy / shadow / mobile routes* (`/api/v1/*` vs `/v2/*`, `/internal/*`) lacking current authz middleware;
+    8. *Async export / job / report routes* (`/exports/{jobId}/download`);
+    9. *Spoofable identity headers* (`X-User-ID`, `X-Org-ID`, `X-Tenant-ID`) trusted over server session state;
+    10. *Predictable / sequential IDs* without authorization checks (note: UUIDs alone never mitigate missing authz).
+  - **BOPLA & DTO Leakage Diff:** Compare DB schemas against serialized API outputs (`SELECT *` / raw ORM returns leaking `passwordHash`, `mfaSecret`, `internalNotes`, flags) and write bindings (`mass-assignment-or-proto-pollution`: Rails `.permit!`, Laravel `$guarded = []`, Prisma `data: req.body`, `Object.setPrototypeOf(..., req.*)`). Use strict allowlisted input/output DTOs.
+  - **BFLA Default-Deny Route Reconciliation:** Reconcile 100% of registered HTTP/RPC/Server Action routes against an explicit auth/role matrix so admin, staff, and internal endpoints fail closed by default.
 - **Deterministic Boundary Validation (`OWASP A03:2021` / `CWE-20`):**
   - Validate request body, query params, headers, cookies, and path params with a strict schema (`Zod`, `Valibot`, `TypeBox`, `Pydantic`, Go struct validator, Bean Validation) before executing domain logic.
-  - Explicitly allowlist writable fields on `PATCH`/`PUT` updates to prevent mass-assignment privilege escalation (e.g. client injecting `role: "admin"`, `isVerified: true`, `balance: 999999`).
   - **Zod v4 `.partial()` & `.refine()` trap:** In Zod v4, calling `.partial()` on a schema with `.default(...)` still injects defaults on omitted fields during `PATCH` (wiping arrays/rates to `[]`/`0`), and `.partial()` on `.refine()` throws at module load. Define explicit partial update schemas without `.default()` and assert `{}` parses to `{}` in contract tests.
   - **Atomic `PATCH` & retry endpoints:** Never simulate edits or retries via `DELETE` followed by `POST` or swallowed `404`s; expose dedicated atomic `PATCH` / retry routes.
-- **Injection & Sink Hardening (`OWASP A03:2021` / `CWE-89`, `CWE-78`, `CWE-79`):**
-  - Parameterize 100% of SQL, NoSQL, LDAP, and ORM raw queries—flag string concatenation or template literals inside SQL (`db.execute(\`... \${id}\`)`).
-  - Avoid shell interpolation (`child_process.exec`, `subprocess(..., shell=True)`, `os.system`); use argument arrays (`execFile`/`spawn` with `shell: false`) and strict allowlists.
-- **Transport, Headers, CORS, Rate Limiting & SSRF (`OWASP A05:2021`, `A10:2021` / `CWE-942`, `CWE-918`):**
+- **Polyglot Injection, Deserialization & Template Sinks (`OWASP A03:2021`, `A08:2021`):**
+  - **SQL & NoSQL (`CWE-89`, `CWE-943`):** Parameterize 100% of SQL/ORM queries (`sql-string-interpolation`). Block Mongo `$where` operators and raw `req.body`/`req.query` object pass-throughs (`nosql-operator-or-where-injection`); guard HTTP Parameter Pollution (HPP) where `?id=1&id=2` coerces scalars into arrays.
+  - **Shell & second-order injection (`CWE-78`):** Avoid `exec` / `shell=True` / `os.system`; use argument arrays (`execFile`/`spawn` with `shell: false`). Treat stored DB values as untrusted before passing them to downstream SQL, HTML templates, CSV exports (`=CMD|` formula prefix neutralization), or LLM prompts.
+  - **Unsafe deserialization, XXE & SSTI (`CWE-502`, `CWE-611`, `CWE-1336`):** Reject `pickle`, unsafe `yaml.load()`, Java `ObjectInputStream`/`XMLDecoder`, C# `BinaryFormatter`/`TypeNameHandling`, PHP `unserialize($_GET|...)`, Ruby `Marshal.load()`, and `node-serialize` (`polyglot-unsafe-deserialization`). Disable DTDs & external XML entities (`xxe-external-entities-enabled`) and never dynamically compile user-controlled strings in Jinja/Mako/Twig/EJS/Pug/Handlebars (`ssti-dynamic-template-compile`).
+- **Transport, CORS, Connect-Time SSRF, Rate Limits & WebSockets (`OWASP A05:2021`, `A10:2021`):**
   - Set `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options` / CSP `frame-ancestors`, and `Referrer-Policy`.
-  - Never combine wildcard CORS (`Access-Control-Allow-Origin: *`) or unvalidated reflected `Origin` headers with `Access-Control-Allow-Credentials: true`.
-  - Enforce rate limiting (per-IP and per-account/key) on login, OTP/magic-link, password reset, signup, public forms, search, and expensive compute/AI endpoints.
-  - Validate redirect targets against an allowlist of relative paths or trusted origins (prevent open redirects).
-  - For outbound fetches using user-supplied URLs (webhooks, avatars, link previews, PDF renderers), block private/loopback/link-local/cloud-metadata IP ranges (`127.0.0.0/8`, `10.0.0.0/8`, `169.254.169.254`, `::1`, `fc00::/7`) after DNS resolution and disable unvalidated redirect hops (SSRF).
-- **Cryptographic & Session Hygiene (`OWASP A02:2021`, `A07:2021`):**
-  - Hash passwords with `Argon2id`, `scrypt`, or `bcrypt` (never MD5/SHA-1/unsalted SHA-256).
-  - Set session cookies with `HttpOnly`, `Secure`, and `SameSite=Lax|Strict`; rotate session IDs on login/privilege change; enforce CSRF protection on cookie-authenticated mutations.
+  - Never combine wildcard CORS (`*`) or reflected `Origin` headers (`cors-credentials-origin-reflection`) with `Access-Control-Allow-Credentials: true`.
+  - Enforce per-IP and per-account rate limits on login, OTP/magic-link, password reset, signup, public forms, search, and expensive AI/compute endpoints. Validate redirect targets against relative paths or an explicit trusted-origin allowlist.
+  - **Connect-time IP-pinned SSRF (`CWE-918`):** Checking DNS once before `fetch()` leaves a DNS-rebinding TOCTOU window and redirect bypass. Pin resolved IPs at socket connect time (custom DNS lookup hook / `http.Agent` / egress proxy) blocking loopback, RFC1918, link-local (`169.254.0.0/16`), CGNAT (`100.64.0.0/10`), and IPv6 ULA / IPv4-mapped (`::ffff:127.0.0.1`), and disable HTTP redirects or re-validate every hop.
+  - **WebSocket CSWSH hardening:** Verify strict `Origin` allowlists AND session/token auth during the HTTP `Upgrade` handshake, plus per-channel tenant authorization on every subscribed message.
+- **7-Path Account Takeover (ATO), JWT, OAuth2/OIDC & Timing Safety (`OWASP A02:2021`, `A07:2021`):**
+  - **Close all 7 ATO paths:** (1) never build password-reset/magic links from request `Host` / `X-Forwarded-Host` headers (pin canonical server origin); (2) prevent reset/invite token leakage via `Referer` (`POST`/fragment handoffs + `Referrer-Policy: no-referrer`); (3) cap OTP/MFA attempts & reject batch code arrays; (4) consume reset/verification tokens atomically on first use and revoke prior sessions; (5) require re-auth + verify new address before changing email/phone; (6) block OAuth pre-hijacking (require `email_verified === true` + explicit user confirmation before linking OAuth to existing accounts; validate `state`, PKCE `S256`, `nonce`, and exact `redirect_uri`); (7) rotate session IDs on login/privilege change (`HttpOnly`, `Secure`, `SameSite=Lax|Strict` + CSRF protection).
+  - **JWT algorithm pinning (`jwt-weak-or-unverified`):** Pin explicit verification algorithms (e.g. `['EdDSA']` or `['RS256']`), reject `alg: "none"`, never mix asymmetric (`RS256`/`ES256`) and symmetric (`HS256`) algorithms in the same verifier, validate `iss`/`aud`/`exp`/`nbf`, and ignore untrusted `kid` path/SQL inputs or unallowlisted `jku`/`x5u`/`jwk` headers.
+  - **Password & length-guarded constant-time comparison (`timing-unsafe-secret-comparison`, `php-loose-security-comparison`):** Hash passwords with `Argon2id`, `scrypt`, or `bcrypt`. Compare HMACs, webhook signatures, API keys, and reset tokens using equal-byte-length validation BEFORE `crypto.timingSafeEqual(a, b)` (mismatched lengths throw `RangeError` or leak length), and forbid loose PHP `==`/`!=` on security comparisons.
+- **Concurrency/TOCTOU, HTTP/2 Single-Packet Races & Alternative-Entrypoint State Sync:** Defend against **HTTP/2 single-packet concurrent arrival** (20–100 parallel coupon, invite, OTP, quota, or rate-limit requests landing simultaneously in one TCP packet) that breaks check-then-increment guards. Replace read-then-write checks with atomic conditional updates (`UPDATE ... SET used = used + 1 WHERE code = $code AND used < limit`), Redis Lua/atomic `INCR`, or row locks (`SELECT ... FOR UPDATE`) / optimistic version predicates (`WHERE version = $v`) inside atomic transactions, and inventory every alternative entrypoint mutating shared state (webhooks, cron expirations, admin overrides, bulk imports, cancel/refund paths) so derived counters/quotas stay synced.
+- **Compositional `A -> B -> C` Web & API Attack Chains:** Before grading open redirects, CORS issues, unkeyed proxy headers, shadow `/v1` routes, or SSRF in isolation, trace multi-step escalation paths (e.g., Open Redirect -> OAuth Code Theft -> ATO; Unpinned SSRF -> Metadata -> IAM RCE) using the chain matrix in `references/security-chains-and-ledger-invariants.md` (included in this bundle).
 
 ---
 
@@ -146,8 +175,8 @@ Apply whenever the project handles prices, carts, discounts, subscriptions, cred
   - Prevent negative stock or double-spend races under concurrent requests using atomic conditional updates (`UPDATE products SET stock = stock - $qty WHERE id = $id AND stock >= $qty RETURNING stock`) or row-level locks (`SELECT ... FOR UPDATE`) inside a transaction.
   - Model wallets/credits as an append-only immutable ledger (`credit`/`debit` entries + balance invariant check) rather than blind overwrites.
 - **Webhook Authenticity & Replay Safety (`OWASP A08:2021` / `CWE-345` — P0 if unverified):**
-  - Verify cryptographic HMAC or asymmetric signatures for every payment/billing/identity webhook provider (**Stripe**, **Adyen**, **PayPal**, **Paddle**, **Razorpay**, **Midtrans**, **Xendit**, **LemonSqueezy**, **Clerk**, **GitHub**) against the **raw, unparsed request body bytes** using constant-time comparison (`crypto.timingSafeEqual`).
-  - Enforce timestamp tolerance windows where provided (prevent replay attacks) and deduplicate processed `event_id` values in persistent storage (unique constraint) so webhook retries are strictly idempotent.
+  - Verify cryptographic HMAC or asymmetric signatures for every payment/billing/identity webhook provider (**Stripe**, **Adyen**, **PayPal**, **Paddle**, **Razorpay**, **Midtrans**, **Xendit**, **LemonSqueezy**, **Clerk**, **GitHub**) against the **raw, unparsed request body bytes** using length-guarded constant-time comparison (`a.length === b.length && crypto.timingSafeEqual(a, b)`).
+  - Enforce timestamp tolerance windows where provided (prevent replay attacks) and deduplicate processed `event_id` values in persistent storage (unique constraint) so webhook retries are strictly idempotent. For high-value multi-party ledgers, on-chain/fiat bridges, and directional rounding rules, also apply `references/security-chains-and-ledger-invariants.md` (included in this bundle).
 
 ---
 
@@ -226,6 +255,150 @@ Apply whenever a GraphQL server, BFF, or API gateway is present:
 
 ---
 
+## 7. SSR/Standalone Runtime Bundles, Reverse Proxies, Active Defense & Wiring Hygiene
+
+- **SSR & standalone bundle isolation (Next.js `standalone`, Nitro/Nuxt, SvelteKit, Remix):**
+  - Boot-test the packaged standalone output **outside the repository root** (e.g., copied into an isolated temp directory) to expose missing traced files, broken relative `process.cwd()` reads (templates, SQL migrations, fonts, `public/`), and missing native bindings before shipping.
+  - Prune build-only or unused cross-platform ORM query engines from final container images, and verify middleware/proxy adapters only invoke APIs supported by the deployed runtime target (Node vs Edge).
+- **Reverse-proxy & TLS interlocks (`TRUST_PROXY`, `Secure` cookies, HSTS):**
+  - Pin trusted proxy hop counts (`TRUST_PROXY`) strictly to known ingress proxies—never honor arbitrary client-supplied `X-Forwarded-For` or `X-Forwarded-Proto` headers directly from the internet.
+  - Align `Secure` session cookies and `Strict-Transport-Security` with TLS termination: prevent plain-HTTP LAN/preview deployments from silently dropping cookies or locking out local healthchecks, while enforcing `Secure` unconditionally in HTTPS production deployments behind proxies.
+- **Proxy host normalization, request smuggling (`CL.TE` / `TE.CL`) & edge cache poisoning:**
+  - Reject ambiguous requests carrying both `Content-Length` and `Transfer-Encoding` or duplicate `Host` headers at the ingress proxy, and normalize URL path traversal segments (`/admin/../public`, `/%2e%2e/`) before evaluating proxy ACLs so path-prefix auth cannot be bypassed.
+  - Key edge/CDN caches strictly on normalized paths + allowlisted query parameters and strip unkeyed override headers (`X-Forwarded-Host`, `X-Original-URL`, `X-Rewrite-URL`) from untrusted clients.
+- **Active-defense & auto-ban safety:**
+  - Automated IP bans, WAF throttles, and fail2ban hooks MUST exclude loopback (`127.0.0.1`, `::1`), internal healthchecks, and operator recovery endpoints via immutable allowlists so attackers cannot spoof headers to self-DoS health probes or lock out admins.
+  - Enforce bounded ban-map sizes and finite TTLs (preventing unbounded memory growth), validate IP syntax strictly (`net.isIP`) before passing to firewall actions, and execute firewall tools via argument arrays (`execFile` without shell interpolation).
+- **Unpredictable temporary files (`CWE-377` — `predictable-temp-file-path`):** Never create or open hardcoded paths inside shared world-writable temp directories; generate exclusive directories with `fs.mkdtempSync(path.join(os.tmpdir(), "app-"))`, Python `tempfile.TemporaryDirectory()`, or Go `os.MkdirTemp` with `0700`/`0600` permissions to block symlink race attacks.
+- **Docs, adapter & relative-link wiring verification:** Run CI verification ensuring relative markdown links in README/playbooks/runbooks resolve to real files in the repo, CLI/CI flags match actual scripts (e.g. single-pass `--sarif-out` / `--markdown-out` in `prodseal scan`), and compiled adapters remain drift-free (`prodseal doctor --check-drift`).
+
+---
+
+<!-- Source: references/security-chains-and-ledger-invariants.md -->
+
+# Domain Playbook: Security Chains, Web3 & Cryptographic/Fiat Ledger Invariants
+
+Load this module whenever auditing **Web3 / smart-contract ecosystems** (EVM `.sol`/`.vy`, Rust/Account-Model VMs such as Anchor/CosmWasm/NEAR `.rs`, Move `.move`), **Web3 frontends, backends, indexers, relayers, and RPC integrations**, **multi-party auth/identity workflows**, or **high-value payment, wallet, and custodial/fiat ledger engines**.
+
+All invariants below are **stack- and chain-agnostic**: verify them identically across on-chain bytecode/source, off-chain settlement engines, database ledgers, and client signing flows.
+
+---
+
+## 1. Ten Universal Financial, Cryptographic & Ledger Invariants
+
+### Invariant 1: Value Conservation & Internal-vs-External Balance Isolation
+Total liabilities, shares, and entitlements tracked by the ledger must never exceed verified backing assets (`sum(credits) - sum(debits) == trackedBacking`).
+- **Share inflation & first-depositor / donation attacks:** If share minting relies on raw external balance (`token.balanceOf(vault)` / `address(this).balance` / SPL or Move vault balance), an attacker can front-run or seed minimal initial liquidity and donate assets directly to inflate share price, rounding subsequent depositors' shares down to `0`.
+  - **Defense:** Maintain explicit **internal balance tracking** decoupled from raw balance queries, burn dead initial shares on pool creation, or apply **virtual share/asset offsets** in conversion math.
+- **Balance-delta payment-proof spoofing & multiset duplicates:** Never verify a payment/repayment solely by checking whether an output account's balance increased without attributing the transfer exclusively to the current caller/instruction—concurrent transfers, self-transfers, or flash callbacks can satisfy the delta twice. Reject user-supplied account/UTXO/item lists containing duplicate IDs or addresses (`[vaultA, vaultA]`).
+- **Fee-on-transfer, rebasing & multi-entry ledger parity:** Measure exact received delta (`after - before`) across untrusted token transfer boundaries, reject or explicitly wrap rebasing/deflationary assets where unsupported, and enforce balanced double-entry accounting in fiat/custodial databases with `CHECK` constraints blocking negative unbacked balances.
+
+### Invariant 2: Directional Rounding Favoring Solvency
+Rounding remainder must **always** remain with the protocol, vault, or clearing house—never accumulate in favor of callers across repeated operations.
+- **Asymmetric rounding rule:**
+  - Round **`DOWN` (floor)** on assets, shares, collateral credit, or rewards **leaving** the protocol to users.
+  - Round **`UP` (ceil)** on debt owed, share cost to mint, required collateral, or protocol fees **entering** the protocol.
+  - Audit every `deposit`, `mint`, `withdraw`, `redeem`, `borrow`, `repay`, and `claim` path: confirm a user cannot loop tiny deposits/withdrawals or `1-unit` repays to extract rounding dust or wipe debt (`0` cost).
+- **Wide-intermediate multiply-before-divide:** Multiply numerators before dividing using wide integer/fixed-point arithmetic (`uint256`/`uint512`, `u128`/`u256`, `BigInt`, `Decimal`) so intermediate precision is never truncated before division and multiplications never overflow silently.
+- **Heterogeneous decimals & unit parity:** Normalize token/currency decimals explicitly (`6` vs `8` vs `18` decimals; ISO-4217 `0`/`2`/`3`-decimal fiat minor units) before mixing prices, quantities, or fees. Never add, subtract, or compare **share units** directly with **underlying asset units**.
+
+### Invariant 3: Oracle Freshness, Manipulation Resistance & Bounded Risk Caps
+Valuation inputs used for borrowing, minting, settlement, or liquidation must be immune to single-transaction or single-block distortion.
+- **Reject single-block spot pool ratios:** Never price collateral, LP tokens, or redemptions directly from spot DEX reserves (`getReserves`, spot AMM tick, single-slot orderbook mid) manipulable within one transaction or block via flash capital. Use manipulation-resistant TWAPs with sufficient liquidity depth/duration, multi-source medianized feeds, or domain-separated signed off-chain attestations.
+- **Mandatory 5-check oracle validation gate:**
+  1. **Staleness heartbeat:** Reject prices whose `updatedAt` / publish timestamp exceeds the asset's bounded TTL.
+  2. **Positive & high-confidence price:** Enforce `price > 0` and verify confidence interval / bid-ask deviation width stays within maximum basis-point bounds.
+  3. **Round completeness:** Verify finalized/answered round parity (`answeredInRound >= roundId` or chain-equivalent finalized round check) and non-zero round timestamps.
+  4. **Sequencer / network uptime grace period:** On rollups/L2s or partitioned chains, verify sequencer liveness AND enforce a post-recovery grace window before allowing liquidations after downtime.
+  5. **Deterministic halt fallback:** Fail closed (pause borrows/liquidations or fall back to an independent verified secondary oracle) when any gate fails—never substitute `0` or stale cached prices silently.
+- **Bounded & timelocked risk-cap updates:** Put oracle source swaps, liquidation threshold reductions, LTV bumps, and supply/borrow cap increases behind multisig + timelock with bounded step deltas so sudden config changes cannot trigger instant bad debt or unfair mass liquidations.
+
+### Invariant 4: Cryptographic Domain Separation, Atomic Nonce & Replay Immunity
+Every off-chain approval, permit, bridge attestation, webhook authorization, or meta-transaction must bind tightly to one exact action, chain/environment, target, and execution window.
+- **Full domain separation:** Bind signatures to **protocol name + protocol version + dynamic chain/environment ID** (queried dynamically at verification time so chain forks/clones cannot replay signatures) **+ verifying contract/program/service address + explicit intent/action type**.
+- **Atomic nonce consumption before effects:** Use monotonic per-signer nonces or single-use cryptographic nonces/nullifiers and **mark/increment the nonce BEFORE executing external calls or value transfers** so a signature cannot be replayed across re-entrant callbacks, sibling handlers, or parallel threads.
+- **Expiry, malleability & wallet-type distinction:**
+  - Require finite signature deadlines (`block.timestamp <= deadline` / `now <= exp`).
+  - Reject malleable ECDSA signatures by pinning canonical low-`s` values (`s <= secp256k1n / 2`) and canonical recovery IDs (`v in {27, 28}` or normalized bit).
+  - Explicitly distinguish raw EOA/Ed25519 signature checks from smart-contract wallet verification (e.g., ERC-1271 / account-abstraction validators) and Account-VM program-derived authorities (PDAs / Move signer capabilities).
+
+### Invariant 5: Atomicity, Shared-State Reentrancy & Post-Action Solvency
+State transitions across multi-step interactions must preserve invariants at every observable boundary, including mid-execution callbacks.
+- **CEI + shared-state reentrancy locks:** Follow Checks-Effects-Interactions (CEI) strictly and guard shared state with locks covering **all four vectors**:
+  1. *Same-function reentrancy* (external call before balance/nonce update).
+  2. *Cross-function reentrancy* (callback hits a sibling `withdraw`/`borrow`/`claim` sharing stale state).
+  3. *Cross-contract / CPI / transfer-hook reentrancy* (ERC-777/1155/token hooks, Solana CPI re-invocation, Move/CosmWasm dispatch).
+  4. *Read-only / view reentrancy* (external protocol reads stale `getPricePerShare()` or virtual reserve during an unguarded mid-withdrawal callback; emit lock check or update accounting before transfer).
+- **Mandatory post-action solvency (`isHealthy()`) across ALL paths:** Every operation that removes collateral, transfers debt shares, burns backing tokens, or alters position weights—not just `borrow()`—MUST assert post-action account health (`collateralValue * threshold >= debtValue`) before returning.
+- **VM/compiler semantics & runtime CVEs:** Audit against known compiler/runtime traps: arithmetic `unchecked` / wrapping overflow, EVM storage collision or uninitialized pointers, Account-VM account resurrection / missing zero-lamport close, and Move unintended `copy` or `drop` abilities on value/capability structs.
+
+### Invariant 6: Time-Weighting vs Zero-Duration Flash Capital & Permissionless Entrypoints
+Economic weight and reward accrual must require real elapsed time; permissionless maintenance functions must resist griefing.
+- **Zero-duration flash immunity ($dt = 0 \implies 0$):** Governance voting power, fee-tier boosts, and staking/liquidity rewards must accrue strictly across elapsed blocks/seconds (`dt > 0`) via prior-block checkpoints (`getPastVotes`) or time-weighted cumulative integrals. Never snapshot current balance and reward/vote in the same transaction or block.
+- **Griefing & DoS safety on permissionless entrypoints:**
+  - Never allow a reverting recipient or blocked token transfer to stall batch distributions, liquidations, or settlement queues (**push -> pull** withdrawal pattern).
+  - Ensure liquidations remain profitable or processable on dust positions (or allow full position close without hitting minimum-remaining-debt traps) so unliquidatable dust cannot socialize bad debt.
+  - Bound loop iterations over user-growable arrays (`users[]`, `positions[]`) using pagination or O(1) accumulator math to avoid block-gas / compute-unit / HTTP-timeout DoS.
+
+### Invariant 7: Caller-Committed Slippage, Real Deadlines & Private-Orderflow Fail-Closed Execution
+Execution paths exposed to public ordering or MEV must enforce caller-signed price and time limits.
+- **Caller-committed slippage bounds:** Never derive `minAmountOut` on-chain from the current pool spot price right before executing a swap—an attacker sandwiching the tx shifts the spot price so the on-chain "protection" passes at a catastrophic loss. Require off-chain/caller-committed `minOut`, max `amountIn`, or explicit oracle-deviation guard.
+- **Real transaction deadlines:** Reject sentinel or self-referential deadlines (`deadline = block.timestamp`, `deadline = type(uint256).max`, or far-future defaults) injected inside wrapper functions; require a caller-supplied expiry validated against execution time.
+- **Private-orderflow fail-closed execution:** Relayers, bots, and custody backends submitting MEV-sensitive liquidations, swaps, or treasury rebalances through private relays/builders MUST fail closed on relay rejection or timeout—never silently fall back to public mempool broadcast.
+
+### Invariant 8: Complete Authority/Account-Graph Binding & Out-of-Band Spend Governors
+Privilege boundaries must close every initialization, upgrade, authority-derivation, and operational spend escape hatch.
+- **EVM (`.sol` / `.vy`):** Call `_disableInitializers()` in upgradeable implementation constructors, reserve storage `__gap` slots in base contracts, prohibit `tx.origin` for auth (`ledger-or-contract-safety-trap`), restrict `delegatecall` to immutable trusted libraries, and audit cross-chain/L1-L2 sender aliasing.
+- **Rust / Account-Model VMs (Anchor / CosmWasm / NEAR `.rs`):** Verify **every** account passed into an instruction binds: (a) `is_signer` for authorities, (b) `owner == expected_program_id`, (c) canonical PDA seeds + canonical bump check, (d) explicit account type discriminator (prevent account-type confusion), (e) writable/rent-exemption checks, and (f) strict validation of all `remaining_accounts` and CPI target program IDs (prevent arbitrary CPI program spoofing).
+- **Move (`.move`):** Ensure privileged capabilities (`AdminCap`, `TreasuryCap`, `UpgradeCap`) lack accidental `public` transfer/leak paths or `copy`/`drop` abilities, bind generic type parameters `T` via witness/allowlist checks, and constrain shared-object mutation entrypoints.
+- **Governance & code-enforced pre-broadcast spend governors:** Protect upgrade/parameter/treasury keys behind multisig + timelock + bounded parameter caps. In automated treasury, custodial, or agentic signing services, enforce an out-of-band **code-level spend governor** (`maxAmountPerTx`, `maxSpendPerWindow`, `maxTxRate`, destination allowlist) AND an **unbypassable `HALT` circuit-breaker** that neither API inputs nor LLM/agent prompts can override.
+
+### Invariant 9: Signer Isolation, Blind-Signing Defense & Multi-RPC Quorum
+Private key custody, transaction construction, and chain-state observation must be isolated across trust zones.
+- **Strict key isolation (`holds_keys = false`):** Ingestion workers, webhook handlers, web APIs, and AI agent planners must run with `holds_keys = false` and zero filesystem, env, or KMS access to signing material. Only a minimal, policy-gated signer boundary may touch encrypted KMS/HSM/MPC keys.
+- **Blind-signing defense:**
+  - Approve exact required token allowances rather than unlimited `MAX_UINT` grants by default.
+  - Before signing any typed payload or transaction, decode and verify EIP-712/structured domain separator, target contract/implementation hash, decoded calldata selector + arguments, and run a **pre-execution simulation** asserting expected balance deltas (`>= minOut`) and zero unexpected approval/ownership changes.
+- **Multi-provider RPC quorum:** Never rely on a single third-party RPC endpoint for high-value balance reads, deposit/oracle verification, or tx inclusion checks. Require **quorum agreement across `>= 2` independent RPC providers** (or cryptographic block-header/state-proof verification) to detect stale, forked, or compromised RPC nodes.
+
+### Invariant 10: Off-Chain <-> On-Chain Finality, Reorg Rollback & Receipt Verification
+Bridges, indexers, custodial ledgers, and payment processors connecting off-chain state to chain execution must handle non-finality, reorgs, and spoofed logs.
+- **Finalized depth & automated reorg rollback:** Never credit high-value deposits, mint wrapped assets, or release fiat payouts on `0-conf` or unfinalized head blocks. Track block `parentHash` continuity against canonical finalized checkpoints and run deterministic **reorg rollback/reversal logic** (holding pending credits until finality or quarantining affected balances if an orphan occurs).
+- **Idempotent ingestion & strict receipt verification:**
+  - Deduplicate ingested chain events with a persistent unique constraint on **`(chain_id, tx_hash, log_index)`** (or equivalent slot + instruction index).
+  - Verify receipts rigorously: assert `tx.status == success`, **verify BOTH the event signature/topic AND the canonical emitter contract/program address** (attackers can emit identically formatted `Transfer` logs from malicious contracts!), and enforce strict amount/recipient matching.
+- **Atomic per-signer nonce serialization & clock drift:** Serialize outbound transaction nonces per signer address in durable transactional storage (with explicit stuck-tx replacement / fee-bump recovery so one stalled tx never blocks the queue or duplicates spends), and guard against wall-clock vs block-timestamp skew on deadlines and lock expiries.
+
+---
+
+## 2. Compositional `A -> B -> C` Attack-Chain Matrix & AI Hacking-Agent Defenses
+
+### Lethal Multi-Step `A -> B -> C` Escalation Chains
+Individual `P2`/`P3` weaknesses often combine into `P0` account takeovers, remote compromises, or treasury drains. Always test compositional paths before finalizing severity:
+
+| Step A (Primitive) | Step B (Pivot / Amplifier) | Step C (Terminal Impact) | Canonical Structural Defense |
+| :--- | :--- | :--- | :--- |
+| **Open Redirect** (`?next=https://...`) | **OAuth2 / Magic-Link Flow** preserving redirect or referrer | **Authorization Code / Session Token Theft -> Full ATO** | Relative-path or exact origin allowlist on redirects + exact registered OAuth `redirect_uri` + `Referrer-Policy: no-referrer` |
+| **Unpinned SSRF** (webhook, avatar, PDF fetcher) | **Cloud Metadata (`169.254.169.254`) or Internal Admin Port** | **IAM Role Credential Exfil -> Cloud Takeover / RCE** | Connect-time IP pinning blocking loopback/RFC1918/link-local/ULA + IMDSv2 + disable redirects or re-validate every hop |
+| **Stored / DOM XSS** (markdown, SVG, template) | **Missing `HttpOnly` Cookie or Permissive CSP** | **Session Hijack / CSRF Bypass / Privileged Admin Action** | Context-safe encoding/sanitization (DOMPurify), `HttpOnly` + `Secure` + `SameSite`, strict script nonce CSP |
+| **Indirect Prompt Injection** (PR comment, RAG chunk, MCP output) | **Excessive Tool Agency / Unfiltered Markdown Render** | **Silent Data Exfil (`img-src` beacon / SSRF) or Repo/Env Tampering** | External text treated strictly as data; `holds_keys = false`; deterministic tool arg allowlists; `FROZEN_PATHS` self-edit deny-list; strict `img-src` CSP |
+| **CORS Reflected `Origin`** + **`credentials: true`** | **Victim visits third-party page while logged in** | **Cross-Origin Authenticated PII, Token & API Key Theft** | Explicit static/validated origin allowlist (never echo arbitrary `Origin`); separate public uncredentialed endpoints from auth routes |
+| **Shadow `/v1` Route or HTTP Method Swap** (`PUT`/`PATCH`) | **Missing Tenant/Ownership Check (BOLA/IDOR Write)** | **Cross-Tenant Overwrite -> Role Escalation / Admin ATO** | Default-deny central route middleware + mandatory handler/DB-level `tenant_id` & ownership predicates across every route and method |
+| **First-Depositor Donation / Spot-Oracle Skew** | **Missing Post-Action Health Check or Unchecked CPI** | **Bad-Debt Minting -> Vault / Protocol Insolvency** | Internal balance accounting + virtual offsets, 5-check TWAP/median oracle gate, CEI + mutex, post-action `isHealthy()` on all collateral paths |
+
+### Modern Autonomous AI Hacking-Agent Defense Matrix
+Autonomous offensive security agents rapidly chain weaknesses that manual checklists overlook. Harden codebases specifically against how automated agents probe:
+
+| Autonomous Agent Tactic | What the Agent Probes Across the Codebase | Required Structural Defense |
+| :--- | :--- | :--- |
+| **Cross-Route Differential Sweeping** | Compares auth/validation across `/v1` vs `/v2`, `GET` vs `PATCH`/`DELETE`, REST vs GraphQL vs Server Actions to locate unguarded sibling handlers. | Enforce single canonical authz/validation helper at the trust boundary and reconcile 100% of registered routes against a default-deny BFLA matrix. |
+| **Multi-Primitive Chain Synthesis** | Chains standalone hygiene flaws (open redirect + CORS + token in URL + verbose error IDs) into automated end-to-end ATO/exfil POCs. | Eliminate pivot primitives systematically (strict redirect allowlists, zero reflected CORS with credentials, opaque/authz-checked IDs, generic errors). |
+| **Boundary & Precision Fuzzing** | Sends `0`, `-0`, `-1`, `MAX_INT`, duplicate account arrays, fractional dust loops, and concurrent requests to break rounding, quotas, or state machines. | Enforce schema min/max bounds, directional rounding favoring solvency, multiset dedupe, and atomic SQL/ledger conditional updates (`WHERE stock >= $qty`). |
+| **Prompt & Tool-Boundary Pivoting** | Embeds hidden instructions inside tickets, PR descriptions, RAG docs, or MCP responses to coerce tool calls or leak system-prompt secrets via encoding. | Never place secrets in LLM prompts (`holds_keys = false`); quarantine external tools/skills by digest; lock `FROZEN_PATHS`; enforce deterministic host-side policy gates. |
+| **Async Race & Reentrancy Probing** | Fires parallel checkout/redeem/callback requests or re-entrant token hooks during mid-flight balance/health reads to trigger double-spends or view reentrancy. | Apply CEI + shared-state mutexes (including read-only views), persistent idempotency keys, serialized DB transactions, and single-use atomic nonces consumed before effects. |
+
+---
+
 <!-- Source: references/ui-ux-and-web.md -->
 
 # Domain Playbook: UI/UX, Responsive Layout, Accessibility (WCAG 2.2 AA) & Web Performance
@@ -283,6 +456,15 @@ Every async screen, data view, widget, and form must implement all seven states:
    - Zero native `<select>` elements inside custom popovers/datepickers; modals trap focus, close on `Escape`, restore focus, and release scroll lock on unmount.
 7. **Not-found, settings 1:1 & zero-404 asset discipline:** Custom `404` page and error boundary (`error.tsx`, `ErrorBoundary`). Map every setting 1:1 to one canonical control (no duplicate settings cards), replace `DELETE`+`POST` edit chains with atomic `PATCH`, and use committed HTTP-200 status manifests (e.g. `status.json`) for optional client/vendor bundles so missing optional assets never emit console `404` noise.
 
+### Frontend Async State, API Contract & Race Bugs
+- **HTTP-200 soft-error payloads:** Never rely solely on `response.ok` or HTTP `200` status when an API returns structured soft-failure envelopes (`{ ok: false, recorded: false, partial: true, error, warning }`). Inspect envelope flags explicitly and surface inline error/partial-warning banners instead of rendering false green success states.
+- **Conservative fail-closed UI:** While authentication session, role/entitlements, billing tier, or environment flags are still loading or failed to resolve, render conservative fail-closed placeholders—never flash privileged admin/paid actions or assume default-allowed access.
+- **Sign-out query-cache & mutation reset races:** On logout, tenant switch, or account switch, cancel in-flight fetches (`AbortController` / `queryClient.cancelQueries()`), clear client query caches (TanStack Query, SWR, Apollo, Redux) and optimistic mutation queues, and clear cross-tab storage mirrors before routing so User A's cached records never flash for User B.
+- **Out-of-order stale response races on filter/search/tab switches:** Rapid filter, search-as-you-type, pagination, or tab switches frequently resolve slower earlier responses after newer ones, overwriting current view state. Cancel superseded fetches via `AbortController` (`signal` passed to `fetch` / query clients) or guard state commits with a monotonic request sequence ID / active query key check.
+- **StrictMode double-init ref cleanup & stale timers:** Every `useEffect` initializing `setTimeout`, `setInterval`, polling loops, WebSockets, or active-request `useRef` guards MUST clear timers/sockets AND reset the active/lock ref in its cleanup function so React StrictMode double-mounts never wedge loading states or spawn duplicate pollers.
+- **`null` vs `0` vs `-0` filter & formatter traps:** Never guard numeric fields, offsets, prices, or percentages with truthy checks (`if (val)`) that drop valid `0` values (`val !== null && val !== undefined`). Normalize signed zero (`Object.is(n, -0) ? 0 : n`) before formatting so UI never renders `-$0.00` or `-0.00%`.
+- **Optimistic rollback on failed `PATCH`:** Snapshot previous cache/entity state in `onMutate`, restore it deterministically inside `onError` with a visible recovery notice, and invalidate canonical server queries in `onSettled`.
+
 ---
 
 ## 4. Accessibility (`WCAG 2.2 Level AA`)
@@ -299,7 +481,7 @@ Map every accessibility finding to its WCAG 2.2 criterion:
 | **`2.4.11` Focus Not Obscured** | Sticky headers, bottom bars, banners, and FABs never completely cover focused controls or primary CTAs. |
 | **`2.5.8` Target Size (Minimum)** | Minimum interactive target **`24×24px`** (WCAG 2.2 AA floor) with adequate spacing; **`>= 44×44px`** ergonomic target on mobile/touch viewports (`<= 768px`) and **`>= 48×48px`** on POS/kiosk touch surfaces, counting enclosing `<label>` hit areas for checkboxes/radios. |
 | **`3.1.1` Language of Page** | Valid `<html lang="...">` matching primary page language; `lang` attribute on inline foreign-language passages where relevant. |
-| **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>`; `aria-label` on icon-only buttons; valid `aria-labelledby` targets (no dangling IDs); no duplicate `id` attributes; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
+| **`4.1.2` Name, Role, Value** | Native `<button>`/`<a>` instead of clickable `<div>`/`<span>` (`nonSemanticClickables`); never put focusable controls inside `aria-hidden="true"` subtrees (`ariaHiddenFocusable`); `aria-label` on icon-only buttons; valid `aria-labelledby` targets; no duplicate `id`s; proper roles (`tab`, `menuitem`, `switch`, `dialog`). |
 
 ---
 
@@ -324,6 +506,18 @@ Verify via `npx prodseal dom-audit <url>` (buffered `PerformanceObserver` entrie
 
 ---
 
+## 6. Client DOM Security, Focus Integrity & Edge Caching
+
+- **`postMessage` strict origin verification (`CWE-346`):** Every `window.addEventListener("message", ...)` handler MUST check `event.origin === expectedOrigin` against an explicit origin allowlist (never `origin.includes(...)` or `startsWith(...)` without origin parsing) and validate payload structure before acting. Never pass `"*"` as `targetOrigin` when dispatching tokens, auth state, or private data (`postmessage-wildcard-target`).
+- **Third-party CDN script SRI & CSP (`CWE-353`):** Pin external CDN scripts (`cdn.*`, `unpkg.com`, `jsdelivr.net`, `cdnjs.cloudflare.com`) to immutable version URLs with `integrity="sha384-..."` Subresource Integrity and `crossorigin="anonymous"` (`external-script-missing-sri`). Enforce a Content-Security-Policy free of `'unsafe-eval'`, wildcard `script-src *`, or broad `script-src https:` (`csp-unsafe-eval-or-wildcard-script`).
+- **Runtime security & focus probe checks (`dom-audit-probe.js`):**
+  - Zero `aria-hidden="true"` ancestors containing focusable controls (`ariaHiddenFocusable` — use `inert` + `hidden` on inactive drawers/slides instead).
+  - Zero non-semantic clickable `<div>`/`<span>` (`onclick`, `data-clickable`, or `tabindex >= 0` lacking an interactive ARIA `role`; prefer native `<button>`/`<a>`).
+  - Zero mixed-content `http://` scripts, styles, iframes, or media on `https://` pages, and explicit `autocomplete` attributes (`current-password` / `new-password`) on visible password inputs (`securitySignals`).
+- **CDN Web Cache Deception & unkeyed header reflection:** Verify CDN/reverse-proxy cache rules never match dynamic or authenticated SSR handlers solely because a request ends in a static extension (e.g. `/account/profile/nonexistent.css` or `/settings.js` returning user HTML cached publicly). Ensure authenticated responses emit `Cache-Control: private, no-store` and strip/ignore unkeyed headers (`X-Forwarded-Host`, `X-Original-URL`, `X-Rewrite-URL`) when building canonical links, redirects, or asset URLs.
+
+---
+
 <!-- Source: templates/audit-report-template.md -->
 
 # Production-Grade Audit Report: <Project Name>
@@ -332,7 +526,7 @@ Verify via `npx prodseal dom-audit <url>` (buffered `PerformanceObserver` entrie
 > **Verdict:** `SHIP READY` | `NEEDS FIXES` | `BLOCKED`
 > **Deterministic Readiness Score:** `<XX / 100>` *(computed by `score-audit.mjs`; any P0 or red critical gate caps score at `<= 69` and locks verdict to `BLOCKED`)*
 > **Detected Stack & Archetypes:** `<e.g., Next.js 15 + Hono API + Postgres/Drizzle + GitHub Actions>`
-> **Active Playbooks:** `<ui-ux-and-web | backend-data-commerce | ai-agents-cli-native | infra-ci-supply-chain>`
+> **Active Playbooks:** `<ui-ux-and-web | backend-data-commerce | ai-agents-cli-native | infra-ci-supply-chain | security-chains-and-ledger-invariants>`
 > **Audit Scope & Commit:** `<branch @ short-sha | working tree>` · **Date:** `<YYYY-MM-DD>`
 
 ---
@@ -348,7 +542,18 @@ Verify via `npx prodseal dom-audit <url>` (buffered `PerformanceObserver` entrie
 | Domain Excellence (Active Playbooks) | 25 | `XX/25` | Pass / Warn / Fail | |
 | **Total (Deterministic)** | **100** | **`XX/100`** | **`<VERDICT>`** | `P0: <n> · P1: <n> · P2: <n> · P3: <n>` |
 
-*Scoring formula: P0 = −15, P1 = −5, P2 = −2, P3 = −0.5 (max −3 total), floored at `0` per pillar. Hard invariants: `BLOCKED` if `P0 >= 1`, live secret found, or build/typecheck/tests fail (`score <= 69`); `NEEDS FIXES` if `P0 == 0` and (`P1 >= 1` or `score < 85`); `SHIP READY` if `P0 == 0`, `P1 == 0`, all active gates green, and `score >= 85`.*
+*Scoring formula: P0 = −15, P1 = −5, P2 = −2, P3 = −0.5 (max −3 per pillar), floored at `0` per pillar. Hard invariants: `BLOCKED` if `P0 >= 1`, live secret found, or build/typecheck/tests fail (`score <= 69`); `NEEDS FIXES` if `P0 == 0` and (`P1 >= 1` or any non-critical gate fails [`lint`/`deps`/`runtime`] or `score < 85`); `SHIP READY` if `P0 == 0`, `P1 == 0`, all active gates green, and `score >= 85`.*
+
+---
+
+## 1.5 Crown-Jewel, Invariant & Audit Coverage Ledger
+
+- **Crown Jewels & Trust Boundaries:** `<e.g., Vault balances, session/JWT keys, tenant PII, admin IPC; boundaries: Unauth -> Auth -> Cross-Tenant -> Webhook/Cron -> Admin/Signer>`
+- **Core Invariants & Contract Parity Verified:** `<e.g., (1) aggregate == sum(ledger_entries); (2) directional rounding favors solvency; (3) legal state-machine transitions only; (4) Cross-Layer Contract Parity: Client Type/Form <-> API DTO/Validator <-> Service/ORM <-> DB Schema/Migration>`
+- **Entrypoints Audited:** `<X / Y mutating and private-read/export entrypoints inspected (HTTP/GraphQL queries & mutations/RPC/Server Actions/workers/contracts)>`
+- **Triaged-Safe Scanner Leads:** `<N verified non-exploitable / by-design scanner leads logged in gates.json triagedSafe>`
+- **Challenger Refutes / Downgrades:** `<N candidate findings retracted or downgraded by Skeptic Refute Pass + ALWAYS REJECTED calibration (cite rule/file or "None")>`
+- **Untouched / Deferred Surfaces:** `<Any uninspected modules/jobs or unexecuted live flows and exact reason>`
 
 ---
 
@@ -378,7 +583,7 @@ Every row must reflect an actually executed command. Any gate not executed MUST 
 
 ## 3. Prioritized Findings (`P0 → P3`)
 
-Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links render cleanly across GitHub PRs, Markdown viewers, and SARIF. Never include unredacted secret values.
+Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links render cleanly across GitHub PRs, Markdown viewers, and SARIF. Never include unredacted secret values. P0/P1 findings MUST include a deterministic trace and pass Control-Test (never speculative `"could/might/possibly"` claims).
 
 ### P0 — Release Blockers
 *(Write `None detected.` if zero P0 issues remain.)*
@@ -386,14 +591,16 @@ Use **repo-relative** clickable links (`path/to/file.ts#L10-L25`) so links rende
 #### `[P0-01]` <Concise Issue Title>
 - **Location:** [`src/path/to/file.ts#L10-L25`](src/path/to/file.ts#L10-L25)
 - **Standard / Rule:** `<e.g., OWASP A01:2021 / CWE-862 / WCAG 2.4.11 / rule-id>`
+- **Exploit / Failure Trace & Control-Test:** `<Actor -> Input/Sequence -> file:line -> Concrete Impact; verified against upstream guards, types, DB constraints, and intended design>`
 - **Evidence & Impact:** <Exact code, symbol, or runtime output and concrete user/security/operational impact>
-- **Recommended Fix:** <Specific, surgical code or configuration change>
+- **Recommended Fix:** <Specific, surgical code or configuration change at the canonical trust boundary>
 
 ### P1 — High Priority
 
 #### `[P1-01]` <Concise Issue Title>
 - **Location:** [`src/path/to/file.tsx#L40-L62`](src/path/to/file.tsx#L40-L62)
 - **Standard / Rule:** `<e.g., WCAG 1.4.3 / OWASP LLM10:2025 / rule-id>`
+- **Exploit / Failure Trace & Control-Test:** `<Actor -> Input/Sequence -> file:line -> Concrete Impact; verified against upstream guards and intended design>`
 - **Evidence & Impact:** <Exact verified evidence>
 - **Recommended Fix:** <Specific surgical fix>
 

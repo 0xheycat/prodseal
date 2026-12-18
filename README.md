@@ -17,7 +17,7 @@
 
 <br/>
 
-**Evidence-led production readiness scanner and universal AI agent hardening skill. Combines zero-dependency deterministic preflight and DOM metrology gates with surgical `P0 -> P3` codebase remediation across Web, API, Database, AI/MCP, CLI, Mobile, and 3D stacks.**
+**Evidence-led production readiness scanner and universal AI agent hardening skill. Combines zero-dependency deterministic preflight and DOM metrology gates with surgical `P0 -> P3` codebase remediation across Web, API, Database, Financial/Web3 Ledger, AI/MCP, CLI, Mobile, and 3D stacks.**
 
 <br/>
 
@@ -59,11 +59,12 @@ npx prodseal dom-audit http://localhost:3000
 npx skills add 0xheycat/prodseal
 ```
 
-Want to check installed agent adapters or score a scan against external CI gates?
+Want to check installed agent adapters, refresh them, or score a scan against external CI gates?
 
 ```bash
 npx prodseal score --scan preflight.json --gates ci-gates.json
-npx prodseal doctor
+npx prodseal doctor --check-drift
+npx prodseal update
 npx prodseal uninstall
 ```
 
@@ -79,8 +80,8 @@ ProdSeal compiles one canonical skill (`skills/prodseal/`) into native formats f
 | **Claude Code** | `.claude-plugin/{plugin,marketplace}.json`<br/>`.claude/skills/prodseal/SKILL.md` | `/plugin marketplace add 0xheycat/prodseal`<br/>`/plugin install prodseal` or `npx prodseal init --target claude` |
 | **Claude.ai (Web & Projects)** | `dist/claude-skill.zip` (top-level `prodseal/` root)<br/>`dist/claude-project-instructions.md` | Upload `dist/claude-skill.zip` in **Settings → Capabilities → Skills**, or paste into Claude Project Instructions |
 | **ChatGPT Projects & Custom GPTs** | `dist/chatgpt-project-instructions.md` (`<= 7,800` chars)<br/>`dist/chatgpt-knowledge-playbooks.md` | Paste instructions into Project / Custom GPT + upload knowledge playbooks (and target repo `.zip`) |
-| **OpenAI Codex CLI** | `.agents/skills/prodseal/SKILL.md`<br/>`~/.codex/skills/prodseal/SKILL.md` | `npx prodseal init --target codex`<br/>or `npx skills add 0xheycat/prodseal` |
-| **Cursor** | `.cursor/rules/prodseal.mdc` (`alwaysApply: false`)<br/>`.agents/skills/prodseal/SKILL.md` | `npx prodseal init --target cursor`<br/>Invoke via `@prodseal` or Agent-Requested mode |
+| **OpenAI Codex CLI** | `.codex/skills/prodseal/SKILL.md`<br/>`~/.codex/skills/prodseal/SKILL.md` | `npx prodseal init --target codex`<br/>or `npx skills add 0xheycat/prodseal` |
+| **Cursor** | `.cursor/rules/prodseal.mdc` (`alwaysApply: false`)<br/>`.cursor/skills/prodseal/SKILL.md` | `npx prodseal init --target cursor`<br/>Invoke via `@prodseal` or Agent-Requested mode |
 | **GitHub Copilot** | `.github/prompts/prodseal.prompt.md` (`agent: "agent"`)<br/>`.github/skills/prodseal/SKILL.md` | `npx prodseal init --target copilot`<br/>Run `/prodseal` in VS Code Agent Mode or Coding Agent |
 | **Gemini CLI** | Root `gemini-extension.json` + `skills/prodseal/`<br/>`.gemini/skills/prodseal/SKILL.md` | `gemini extensions install https://github.com/0xheycat/prodseal`<br/>*(no root `GEMINI.md`: zero eager turn bloat)* |
 | **Windsurf (Cascade)** | `.windsurf/rules/prodseal.md` (`trigger: model_decision`)<br/>`.windsurf/skills/prodseal/SKILL.md` | `npx prodseal init --target windsurf`<br/>Invoke via `@prodseal` or model decision |
@@ -89,8 +90,9 @@ ProdSeal compiles one canonical skill (`skills/prodseal/`) into native formats f
 | **OpenCode, Continue & Aider** | `.opencode/skills/prodseal/SKILL.md`<br/>`.continue/rules/prodseal.md` · `aider --read` | `npx prodseal init --target opencode,continue,aider`<br/>or `aider --read .agents/skills/prodseal/SKILL.md` |
 | **GitHub Actions CI** | Root `action.yml` (`SARIF 2.1.0` + Step Summary) | `uses: 0xheycat/prodseal@v1` |
 
-- **Zero-clobber guarantee:** `npx prodseal init` never overwrites user-authored `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `.github/copilot-instructions.md`. Passing `--with-instructions` updates only an idempotent `<!-- prodseal:start --> ... <!-- prodseal:end -->` pointer block.
-- **v1.1 hardening:** Adds `.NET` / WPF / XAML desktop scanning, Zod `.partial()` default-injection detection, mutating `lint --fix` gate detection, unignored `uploads/` checks, monorepo `testInventory` discovery, CDP console/4xx/5xx & modal/overlay DOM probes, and refined PEM-regex / test-placeholder secret triage.
+- **Zero-clobber guarantee:** `npx prodseal init` and `npx prodseal update` never overwrite user-authored `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or `.github/copilot-instructions.md`. Passing `--with-instructions` updates only an idempotent `<!-- prodseal:start --> ... <!-- prodseal:end -->` pointer block.
+- **v1.2 hardening:** Expands to **96 deterministic rules (+22)** across polyglot & Web3 stacks (`.sol`, `.vy`, `.move`, `.graphql`, `.gql`, `.proto`), introduces the **Anti-Shallow Cross-Codebase Audit Protocol** with a 4th Adversarial Challenger role and 5th playbook (`security-chains-and-ledger-invariants.md`), adds `ariaHiddenFocusable`, `nonSemanticClickables`, and `securitySignals` to `dom-audit`, supports `triagedSafe` verified-lead triage in `score`, single-pass `--sarif-out`/`--markdown-out`/`--json-out` flags, `npx prodseal update`, `doctor --check-drift`, and relative Markdown link checks.
+- **v1.1 hardening:** Added `.NET` / WPF / XAML desktop scanning, Zod `.partial()` default-injection detection, mutating `lint --fix` gate detection, unignored `uploads/` checks, monorepo `testInventory` discovery, CDP console/4xx/5xx & modal/overlay DOM probes, and refined PEM-regex / test-placeholder secret triage.
 
 ---
 
@@ -101,10 +103,10 @@ ProdSeal compiles one canonical skill (`skills/prodseal/`) into native formats f
 ```text
 $ npx prodseal scan . --fail-on p0
 
-prodseal v1.0.0  •  deterministic preflight scanner (0 runtime deps)
+prodseal v1.2.0  •  deterministic preflight scanner (0 runtime deps)
 Target:   acme-commerce-app (184 files scanned in 42ms)
 Stacks:   Next.js 15, Hono API, Prisma + PostgreSQL, Stripe, Vercel AI SDK
-Playbooks: ui-ux-and-web, backend-data-commerce, ai-agents-cli-native, infra-ci-supply-chain
+Playbooks: ui-ux-and-web, backend-data-commerce, ai-agents-cli-native, infra-ci-supply-chain, security-chains-and-ledger-invariants
 
 FINDINGS BY SEVERITY
   P0  CRITICAL   2   (release blocked)
@@ -182,11 +184,11 @@ ProdSeal runs a deterministic-first pipeline where automated scanners and DOM pr
 flowchart LR
   Repo["Target Codebase"] --> P0["Phase 0: Zero-Dep Preflight CLI + Native Gates"]
   P0 --> Router["Stack Archetype Router (Progressive Disclosure)"]
-  Router --> Crew["Parallel Read-Only Audit Crew (Arch | Security | UI/AI)"]
+  Router --> Crew["Parallel Read-Only Audit Crew (Arch | Security | UI/AI | Challenger)"]
   Router --> Probe["Phase 5: Headless CDP DOM & Runtime Probe"]
   Crew --> Scorer["Deterministic 5-Pillar Rubric Scorer"]
   Probe --> Scorer
-  Scorer --> Report["P0-P3 Evidence Report + SARIF 2.1.0 Receipt"]
+  Scorer --> Report["P0-P3 Evidence Report + Coverage Ledger + SARIF 2.1.0"]
   Report --> Waves["Surgical Waves 1-4 + Stop-Hook Re-Verification"]
 ```
 
@@ -198,12 +200,12 @@ ProdSeal never asks an LLM to guess metrics that code can compute deterministica
 
 | Audit Dimension | Deterministic Engine (`preflight-scan`, `dom-audit-probe`, `score-audit`, Native CI) | AI Agent Semantic Audit (`SKILL.md` + Progressive Domain Playbooks) |
 | :--- | :--- | :--- |
-| **Secrets & `.gitignore`** | 20+ provider regexes with **pre-bucket line redaction** (`[REDACTED:<rule>]`), `.gitignore` glob/negation matcher, `.env.example` real-key verification | Traces secret blast radius, client-bundle exposure (`NEXT_PUBLIC_*` / `VITE_*`), and rotation plan |
-| **Build, Types, Lint & Anti-Gaming** | Exact exit codes for `tsc`/`pyright`/`cargo`/`go`; flags `.skip`, `@ts-ignore`, `eslint-disable`, `ignoreBuildErrors`, swallowed `catch {}` | Diagnoses root type/test mismatches and fixes implementation without weakening assertions |
-| **UI Overflow, Contrast & CWV** | Headless CDP DOM probe measures exact `getBoundingClientRect()` overflow (`320px → 1920px`), WCAG 2.2 AA luminance ratios, `<44px` touch targets, sticky CTA occlusion (`2.4.11`), LCP/CLS | Consolidates design tokens, repairs responsive flex/grid `min-w-0` hierarchies, and completes Loading/Empty/Error UI states |
-| **Security, Authz & Commerce** | Flags XSS sinks, shell exec, wildcard CORS, float currency columns, unpinned Actions, `:latest` Dockerfiles, public IaC flags | Audits IDOR & tenant ownership in routes/Server Actions, server-side price recalculation, raw-body HMAC webhooks, and atomic transactions |
-| **AI Agents, MCP & CLI** | Flags unbounded tool loops, stdout JSON pollution, missing CLI flags/exit codes, oversized binary assets | Reviews prompt-injection isolation, MCP schema bounds & auth, stream cancellation (`request.signal`), and WebGL/GPU disposal |
-| **Scoring & Release Verdict** | Deterministic `0-100` 5-pillar formula; any `P0` or red CI gate hard-caps verdict at `BLOCKED` (`<= 69`) and exits non-zero | Deduplicates `path:line` findings, sequences Waves 1-4, and enforces the Stop Hook ("No done while red") |
+| **Secrets & `.gitignore`** | 30+ provider & hex-key patterns with **pre-bucket line redaction** (`[REDACTED:<rule>]`), regex/constant/test-fixture triage, `.gitignore` matcher, `.env.example` verification | Traces secret blast radius, client-bundle exposure (`NEXT_PUBLIC_*` / `VITE_*`), and rotation plan |
+| **Build, Types, Lint & Anti-Gaming** | Exact exit codes for `tsc`/`pyright`/`cargo`/`go`/`dotnet`; flags `.skip`, `@ts-ignore`, `eslint-disable`, `ignoreBuildErrors`, mutating `lint --fix`, empty `catch {}` | Diagnoses root type/test mismatches and fixes implementation without weakening assertions |
+| **UI Overflow, Contrast & Signals** | Headless CDP DOM probe measures exact `getBoundingClientRect()` overflow (`320px → 1920px`), WCAG 2.2 AA luminance, `<44px` targets, occlusion (`2.4.11`), `ariaHiddenFocusable`, `nonSemanticClickables`, mixed-content/SRI/autocomplete `securitySignals`, LCP/CLS | Repairs responsive flex/grid `min-w-0` hierarchies, HTTP-200 soft-error handling, sign-out cache/timer races, and Loading/Empty/Error states |
+| **Security, Authz & Ledger Invariants** | 96 static rules flag XSS, shell exec, JWT `alg:none`/confusion, XXE, SSTI, NoSQLi, deserialization, CORS reflection, ledger/slippage traps, unpinned Actions, `:latest` Dockerfiles, public IaC | Executes 100% Entrypoint Inventory, 10-variant BOLA/IDOR & 7-path ATO sweeps, `A -> B -> C` chain escalation, 10 Universal Ledger Invariants, and Skeptic Refute Pass |
+| **AI Agents, MCP & CLI** | Flags unbounded tool loops, stdout JSON pollution, missing CLI flags/exit codes, oversized binary assets | Reviews indirect prompt-injection kill chains, `FROZEN_PATHS` self-edit bounds, MCP schema auth, stream cancellation, and WebGL/native disposal |
+| **Scoring & Release Verdict** | Deterministic `0-100` 5-pillar formula (`triagedSafe` requires verified rationale `>= 8` chars); any `P0` or red gate caps verdict at `BLOCKED` (`<= 69`) | Deduplicates `path:line` findings, logs Coverage Ledger, sequences Waves 1-4, and enforces the Stop Hook |
 
 ---
 
@@ -213,10 +215,11 @@ Playbooks load **progressively** based on the stack archetypes detected during P
 
 | Playbook | Target Stacks | Mapped Industry Standards |
 | :--- | :--- | :--- |
-| **[`ui-ux-and-web.md`](./skills/prodseal/references/ui-ux-and-web.md)** | Next.js, React, Vue, Svelte, Astro, Tailwind v4, Design Systems, Marketing & SaaS Web | **WCAG 2.2 AA** (`1.4.3`, `1.4.11`, `2.4.7`, `2.4.11`, `2.5.8`, `3.1.1`, `4.1.2`), **Core Web Vitals** (`LCP`, `CLS`, `INP`), `320px → 1920px` responsive overflow, SEO/OG/JSON-LD |
-| **[`backend-data-commerce.md`](./skills/prodseal/references/backend-data-commerce.md)** | REST/tRPC/GraphQL APIs, Server Actions, PostgreSQL/Prisma/Drizzle/Firestore, Stripe/Adyen/PayPal/Paddle/Midtrans/Xendit | **OWASP Top 10:2021** (`A01`-`A10`), RBAC/IDOR tenant isolation, integer minor-unit/Decimal money math, idempotency, raw-body HMAC webhooks, RLS & N+1 indexing |
-| **[`ai-agents-cli-native.md`](./skills/prodseal/references/ai-agents-cli-native.md)** | LLM Apps, Multi-Agent Systems, MCP Servers, Node/Go/Rust/Python CLIs, SDKs, Electron/Tauri, Mobile, R3F/WebGL | **OWASP LLM Top 10:2025**, bounded `maxSteps` & cost circuit breakers, prompt-injection isolation, MCP tool authorization, CLI POSIX/Windows ergonomics, GPU memory disposal |
-| **[`infra-ci-supply-chain.md`](./skills/prodseal/references/infra-ci-supply-chain.md)** | GitHub Actions, Dockerfiles, Terraform/IaC, Lockfiles, GraphQL Gateways, Observability | GitHub Actions SHA pinning & `${{ }}` injection prevention, non-root pinned container digests, least-privilege IaC, lockfile/provenance integrity, structured telemetry |
+| **[`ui-ux-and-web.md`](./skills/prodseal/references/ui-ux-and-web.md)** | Next.js, React, Vue, Svelte, Astro, Tailwind v4, Design Systems, Marketing & SaaS Web | **WCAG 2.2 AA** (`1.4.3`, `1.4.11`, `2.4.7`, `2.4.11`, `2.5.8`, `3.1.1`, `4.1.2`), **Core Web Vitals** (`LCP`, `CLS`, `INP`), `320px → 1920px` overflow, HTTP-200 soft errors & cache races, SRI/`postMessage`, SEO/OG/JSON-LD |
+| **[`backend-data-commerce.md`](./skills/prodseal/references/backend-data-commerce.md)** | REST/tRPC/GraphQL APIs, Server Actions, PostgreSQL/Prisma/Drizzle/Firestore, Stripe/Adyen/PayPal/Paddle/Midtrans/Xendit | **OWASP Top 10:2021** (`A01`-`A10`), 10-variant BOLA/IDOR & 7-path ATO, JWT/OAuth/WS CSWSH, IP-pinned SSRF, minor-unit/Decimal money math, idempotency, raw-body HMAC webhooks, RLS & N+1 |
+| **[`ai-agents-cli-native.md`](./skills/prodseal/references/ai-agents-cli-native.md)** | LLM Apps, Multi-Agent Systems, MCP Servers, Node/Go/Rust/Python CLIs, SDKs, Electron/Tauri, Mobile (Android/iOS), R3F/WebGL | **OWASP LLM Top 10:2025**, indirect prompt-injection & `FROZEN_PATHS`, bounded `maxSteps`/cost breakers, MCP auth/bounds, CLI ergonomics, GPU disposal, screen/voice-agent & native hardening |
+| **[`infra-ci-supply-chain.md`](./skills/prodseal/references/infra-ci-supply-chain.md)** | GitHub Actions, Dockerfiles, Terraform/IaC, Lockfiles, GraphQL Gateways, Reverse Proxies, Observability | GitHub Actions SHA pinning & `${{ }}` safety, non-root pinned container digests, least-privilege IaC, lockfile provenance, SSR standalone & proxy interlocks, request smuggling & cache poisoning |
+| **[`security-chains-and-ledger-invariants.md`](./skills/prodseal/references/security-chains-and-ledger-invariants.md)** | EVM (`.sol`/`.vy`), Rust/Account VMs (Anchor/CosmWasm/NEAR), Move (`.move`), Web3 UIs/RPCs, Financial Engines & Multi-Party Auth | **10 Universal Ledger Invariants** (conservation, directional rounding, oracle gates, domain-separated nonces, reentrancy/solvency, flash-loan & slippage safety), **`A -> B -> C` Attack-Chain Matrix**, Autonomous Agent Defense |
 
 ---
 
@@ -260,10 +263,10 @@ jobs:
           sarif_file: ${{ steps.prodseal.outputs.sarif-file }}
 ```
 
-Or run the CLI directly in any CI provider (GitLab CI, Buildkite, CircleCI, Jenkins):
+Or run a single-pass multi-output scan directly in any CI provider (GitLab CI, Buildkite, CircleCI, Jenkins):
 
 ```bash
-npx --yes prodseal scan . --format sarif --fail-on p0 > prodseal-results.sarif
+npx --yes prodseal scan . --format json --sarif-out prodseal-results.sarif --markdown-out prodseal-summary.md --fail-on p0 > prodseal-scan.json
 ```
 
 ### 2. Zero-Regression Baseline Ratcheting (Legacy Monorepos)
@@ -293,11 +296,12 @@ container.innerHTML = sanitizedMarkup;
 
 | Command | Purpose | Key Flags |
 | :--- | :--- | :--- |
-| `npx prodseal scan [dir]` | Run deterministic static preflight scan | `--format text\|json\|markdown\|sarif`, `--fail-on p0\|p1\|p2\|any\|<bucket>`, `--ignore <glob>`, `--no-limit`, `--save-baseline <file>`, `--compare-baseline <file>` |
+| `npx prodseal scan [dir]` | Run deterministic static preflight scan | `--format text\|json\|markdown\|sarif`, `--sarif-out <file>`, `--markdown-out <file>`, `--json-out <file>`, `--fail-on p0\|p1\|p2\|any\|<bucket>`, `--ignore <glob>`, `--no-limit`, `--save-baseline <file>`, `--compare-baseline <file>` |
 | `npx prodseal dom-audit <url>` | Run headless CDP DOM metrology probe (`alias: dom-probe`) | `--viewport mobile\|tablet\|laptop\|desktop\|both\|all\|WxH,...`, `--format text\|json` |
 | `npx prodseal score` | Compute deterministic 5-pillar `0-100` score & verdict | `--scan <scan.json>`, `--gates <gates.json>`, `--format text\|json\|markdown` |
 | `npx prodseal init` | Auto-detect and install skill/adapters for active AI agents | `--target <list\|all>`, `--global`, `--rules-only`, `--with-instructions`, `--symlink`, `--dry-run`, `--yes` |
-| `npx prodseal doctor` | Verify installed skills, adapters, and runtime prerequisites | `--global` |
+| `npx prodseal update` | Refresh installed skills, rule adapters, and existing marker blocks | `--target <list\|all>`, `--global`, `--symlink`, `--dry-run`, `--yes`, `--format text\|json` |
+| `npx prodseal doctor` | Verify installed skills, adapters, drift, and runtime prerequisites | `--target <list\|all>`, `--global`, `--check-drift`, `--format text\|json` |
 | `npx prodseal uninstall` | Cleanly remove ProdSeal adapters and marker blocks | `--target <list\|all>`, `--global`, `--dry-run` |
 
 ---

@@ -173,4 +173,165 @@ describe("score-audit: deterministic 5-pillar weights and verdict invariants", (
       removeTempDir(dir);
     }
   });
+
+  it("supports triagedSafe by fingerprint or (rule && location) across json/text/markdown and flips BLOCKED -> SHIP READY", () => {
+    const scanByFp = emptyScanReport({
+      findings: {
+        secrets_and_env: [
+          {
+            rule: "crypto-private-key-hex",
+            severity: "P0",
+            pillar: "security_data_reliability",
+            location: "src/constants.ts:L4",
+            fingerprint: "fp-const-12345678",
+          },
+        ],
+      },
+    });
+    const baseGates = { build: "pass", typecheck: "pass", test: "pass" };
+
+    const blocked = scoreAudit(scanByFp, baseGates);
+    assert.equal(blocked.verdict, "BLOCKED");
+    assert.equal(blocked.totalScore, 69);
+
+    const triagedFpRes = scoreAudit(scanByFp, {
+      ...baseGates,
+      triagedSafe: [
+        {
+          fingerprint: "fp-const-12345678",
+          reason: "Verified domain separator hash constant, not a signing key",
+        },
+      ],
+    });
+    assert.equal(triagedFpRes.verdict, "SHIP READY");
+    assert.equal(triagedFpRes.totalScore, 100);
+    assert.equal(triagedFpRes.rawTotal, 100);
+    assert.equal(triagedFpRes.capped, false);
+    assert.equal(triagedFpRes.severityCounts.P0, 0);
+    assert.equal(triagedFpRes.triagedSafeCount, 1);
+    assert.equal(triagedFpRes.triagedSafe.length, 1);
+    assert.equal(triagedFpRes.triagedSafe[0].fingerprint, "fp-const-12345678");
+
+    const jsonOut = JSON.parse(formatScoreReport(triagedFpRes, "json"));
+    assert.equal(jsonOut.triagedSafeCount, 1);
+    assert.equal(jsonOut.triagedSafe[0].rule, "crypto-private-key-hex");
+
+    const textOut = formatScoreReport(triagedFpRes, "text");
+    assert.match(textOut, /Triaged Safe:\s*1/);
+    assert.match(textOut, /crypto-private-key-hex/);
+    assert.match(textOut, /Verified domain separator hash constant/);
+
+    const mdOut = formatScoreReport(triagedFpRes, "markdown");
+    assert.match(mdOut, /\*\*Triaged Safe:\*\*\s*1/);
+    assert.match(mdOut, /### Triaged Safe \(1\)/);
+    assert.match(mdOut, /Verified domain separator hash constant/);
+
+    // Match by exact (rule && location) when fingerprint is omitted
+    const scanByRuleLoc = emptyScanReport({
+      findings: {
+        security_sinks: [
+          {
+            rule: "dynamic-code-eval",
+            severity: "P0",
+            pillar: "security_data_reliability",
+            location: "src/sandbox.ts:L12",
+          },
+        ],
+      },
+    });
+    const triagedRuleLocRes = scoreAudit(scanByRuleLoc, {
+      ...baseGates,
+      triagedSafe: [
+        {
+          rule: "dynamic-code-eval",
+          location: "src/sandbox.ts:L12",
+          reason: "Static allowlisted compile step inside isolated VM",
+        },
+      ],
+    });
+    assert.equal(triagedRuleLocRes.verdict, "SHIP READY");
+    assert.equal(triagedRuleLocRes.totalScore, 100);
+    assert.equal(triagedRuleLocRes.triagedSafeCount, 1);
+    assert.equal(triagedRuleLocRes.triagedSafe[0].location, "src/sandbox.ts:L12");
+  });
+
+  it("enforces anti-gaming invariant: ignores triagedSafe entries with empty or < 8-char trimmed reason", () => {
+    const scan = emptyScanReport({
+      findings: {
+        secrets_and_env: [
+          {
+            rule: "openrouter-api-key",
+            severity: "P0",
+            pillar: "security_data_reliability",
+            location: "src/client.ts:L3",
+            fingerprint: "fp-or-99887766",
+          },
+        ],
+      },
+    });
+
+    for (const badReason of ["", "       ", "ok", "wontfix", "  1234567  "]) {
+      const res = scoreAudit(scan, {
+        build: "pass",
+        typecheck: "pass",
+        test: "pass",
+        triagedSafe: [{ fingerprint: "fp-or-99887766", reason: badReason }],
+      });
+      assert.equal(res.verdict, "BLOCKED", `reason "${badReason}" must NOT bypass BLOCKED`);
+      assert.equal(res.totalScore, 69);
+      assert.equal(res.severityCounts.P0, 1);
+      assert.equal(res.triagedSafeCount, 0);
+      assert.deepEqual(res.triagedSafe, []);
+    }
+
+    // Exact 8-char trimmed reason threshold succeeds
+    const validBoundary = scoreAudit(scan, {
+      build: "pass",
+      typecheck: "pass",
+      test: "pass",
+      triagedSafe: [{ fingerprint: "fp-or-99887766", reason: "  12345678  " }],
+    });
+    assert.equal(validBoundary.verdict, "SHIP READY");
+    assert.equal(validBoundary.totalScore, 100);
+    assert.equal(validBoundary.triagedSafeCount, 1);
+
+    // Verify CLI --fail-on-blocked exit code respects anti-gaming guard
+    const dir = createTempRepo("score-triage-cli", {
+      "scan.json": JSON.stringify(scan),
+      "gates-bad.json": JSON.stringify({
+        build: "pass",
+        typecheck: "pass",
+        test: "pass",
+        triagedSafe: [{ rule: "openrouter-api-key", location: "src/client.ts:L3", reason: "short" }],
+      }),
+      "gates-good.json": JSON.stringify({
+        build: "pass",
+        typecheck: "pass",
+        test: "pass",
+        triagedSafe: [{ rule: "openrouter-api-key", location: "src/client.ts:L3", reason: "Confirmed false lead in sandbox fixture" }],
+      }),
+    });
+
+    try {
+      const badCli = spawnSync(
+        process.execPath,
+        [CLI_PATH, "score", "--scan", path.join(dir, "scan.json"), "--gates", path.join(dir, "gates-bad.json"), "--format", "json", "--fail-on-blocked"],
+        { encoding: "utf8" }
+      );
+      assert.equal(badCli.status, 1);
+      assert.equal(JSON.parse(badCli.stdout).verdict, "BLOCKED");
+
+      const goodCli = spawnSync(
+        process.execPath,
+        [CLI_PATH, "score", "--scan", path.join(dir, "scan.json"), "--gates", path.join(dir, "gates-good.json"), "--format", "json", "--fail-on-blocked"],
+        { encoding: "utf8" }
+      );
+      assert.equal(goodCli.status, 0);
+      const parsedGood = JSON.parse(goodCli.stdout);
+      assert.equal(parsedGood.verdict, "SHIP READY");
+      assert.equal(parsedGood.triagedSafeCount, 1);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
 });

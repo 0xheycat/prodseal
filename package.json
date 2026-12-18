@@ -1,6 +1,6 @@
 {
   "name": "prodseal",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Zero-dependency codebase preflight scanner, deterministic production-readiness scorer, headless DOM probe, and universal multi-agent hardening skill for 12+ AI coding agents.",
   "type": "module",
   "engines": {
@@ -49,6 +49,10 @@
     "wcag",
     "core-web-vitals",
     "owasp",
+    "devsecops",
+    "api-security",
+    "smart-contract-audit",
+    "web3-security",
     "production-readiness",
     "preflight",
     "cli",

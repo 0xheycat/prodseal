@@ -39,7 +39,7 @@
       "name": "prodseal",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS, Windows",
-      "softwareVersion": "1.1.0",
+      "softwareVersion": "1.2.0",
       "license": "https://opensource.org/licenses/MIT",
       "url": "https://0xheycat.github.io/prodseal/",
       "codeRepository": "https://github.com/0xheycat/prodseal",
@@ -562,6 +562,10 @@
       gap: 16px;
     }
 
+    .playbook-grid > .playbook-card:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+
     .playbook-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -628,6 +632,9 @@
       }
       .pillar-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .pillar-grid > .pillar-card:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
       }
       .agent-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -700,7 +707,7 @@
           <h1>Deterministic codebase preflight for teams and AI agents.</h1>
 
           <p class="hero-lead">
-            prodseal pairs a zero-dependency static scanner, headless CDP DOM metrology probe, and 0-100 release scorer with one portable hardening skill across 12+ AI coding agents.
+            prodseal pairs a 96-rule zero-dependency static scanner, headless CDP DOM metrology probe, and 0-100 release scorer with 5 progressive domain playbooks across 12+ AI coding agents.
           </p>
 
           <div class="cta-row">
@@ -743,8 +750,8 @@
           <div class="stat-label">Pure Node.js built-ins only</div>
         </div>
         <div class="stat-card">
-          <div class="stat-value">74 rules</div>
-          <div class="stat-label">Redaction-first preflight checks</div>
+          <div class="stat-value">96 rules</div>
+          <div class="stat-label">Redaction-first polyglot checks</div>
         </div>
         <div class="stat-card">
           <div class="stat-value">12+ hosts</div>
@@ -752,7 +759,7 @@
         </div>
         <div class="stat-card">
           <div class="stat-value">SARIF 2.1</div>
-          <div class="stat-label">Native GitHub Code Scanning receipts</div>
+          <div class="stat-label">Single-pass CI &amp; Code Scanning</div>
         </div>
       </div>
     </section>
@@ -763,7 +770,7 @@
           <p class="section-tag">Deterministic Scoring</p>
           <h2>5-Pillar Production Readiness Rubric</h2>
           <p class="section-desc">
-            Every scan and external CI gate rolls into a reproducible 0-100 score. Code calculates the verdict instead of letting an LLM estimate readiness.
+            Every scan, verified <code>triagedSafe</code> lead rationale, and external CI gate rolls into a reproducible 0-100 score. Code calculates the verdict instead of letting an LLM estimate readiness.
           </p>
         </div>
 
@@ -771,36 +778,36 @@
           <article class="pillar-card">
             <span class="pillar-pts">20 pts</span>
             <h3>Build, Types &amp; Tests</h3>
-            <p>Verifies build, typecheck, lint, and test gates while catching skipped tests, type-check bypasses, and swallowed catch blocks.</p>
+            <p>Verifies build, typecheck, read-only lint, and full monorepo test gates while catching skipped tests, type-check bypasses, and swallowed catch blocks.</p>
           </article>
 
           <article class="pillar-card">
             <span class="pillar-pts">25 pts</span>
             <h3>Security &amp; Data</h3>
-            <p>Redaction-first secret detection across 20+ providers, XSS/shell/IaC sinks, authz/IDOR checks, and integer money-math rules.</p>
+            <p>Redaction-first secret triage across 30+ providers &amp; hex keys, polyglot JWT/XXE/SSTI/NoSQLi sinks, BOLA/IDOR/ATO checks, and integer money-math rules.</p>
           </article>
 
           <article class="pillar-card">
             <span class="pillar-pts">25 pts</span>
             <h3>Domain Excellence</h3>
-            <p>Headless CDP DOM metrology for 320px-1920px overflow, WCAG 2.2 AA contrast, sticky occlusion, CWV, MCP, and CLI ergonomics.</p>
+            <p>Headless CDP DOM metrology for 320px-1920px overflow, WCAG 2.2 AA contrast, aria-hidden focusables, mixed-content/SRI signals, MCP, CLI, and ledger invariants.</p>
           </article>
 
           <article class="pillar-card">
             <span class="pillar-pts">15 pts</span>
             <h3>Architecture Hygiene</h3>
-            <p>Monorepo manifest discovery, dead-code signals, oversized asset budgets, and reproducible baseline ratcheting.</p>
+            <p>Monorepo manifest discovery, dead-code signals, oversized asset budgets, predictable temp-path checks, and reproducible baseline ratcheting.</p>
           </article>
 
           <article class="pillar-card">
             <span class="pillar-pts">15 pts</span>
             <h3>Copy &amp; Polish</h3>
-            <p>Flags unfinished placeholder copy, stray debug output, and hardcoded local URLs before code reaches production.</p>
+            <p>Flags unfinished placeholder copy, stray debug output, and hardcoded dev or staging origins before code reaches production.</p>
           </article>
         </div>
 
         <div class="rubric-rule">
-          <strong>Hard-Cap Release Rule:</strong> Any <code>P0</code> finding or failing critical CI gate caps the score at <code>&lt;= 69</code> with verdict <code>BLOCKED</code> and exits non-zero. Passing requires <code>P0 = 0</code>, <code>P1 = 0</code>, and score <code>&gt;= 85</code> for <code>SHIP READY</code>.
+          <strong>Hard-Cap Release Rule:</strong> Any <code>P0</code> finding or failing critical CI gate caps the score at <code>&lt;= 69</code> with verdict <code>BLOCKED</code> and exits non-zero. Passing requires <code>P0 = 0</code>, <code>P1 = 0</code>, no failing gates, and score <code>&gt;= 85</code> for <code>SHIP READY</code>.
         </div>
       </div>
     </section>
@@ -811,7 +818,7 @@
           <p class="section-tag">Single Source of Truth</p>
           <h2>Works Across 12+ AI Agent Platforms &amp; CI</h2>
           <p class="section-desc">
-            Author once in <code>skills/prodseal/</code>. Run <code>npx prodseal init</code> or <code>npx skills add 0xheycat/prodseal</code> to install verified native adapters without clobbering existing workspace files.
+            Author once in <code>skills/prodseal/</code>. Run <code>npx prodseal init</code>, <code>npx prodseal update</code>, or <code>npx prodseal doctor --check-drift</code> to keep native adapters synced without clobbering existing workspace files.
           </p>
         </div>
 
@@ -834,11 +841,11 @@
           </div>
           <div class="agent-card">
             <h3>OpenAI Codex CLI</h3>
-            <p>.agents/skills/prodseal/ + ~/.codex/skills/</p>
+            <p>.codex/skills/prodseal/ + ~/.codex/skills/</p>
           </div>
           <div class="agent-card">
             <h3>Cursor</h3>
-            <p>.cursor/rules/prodseal.mdc (alwaysApply: false)</p>
+            <p>.cursor/rules/prodseal.mdc + .cursor/skills/</p>
           </div>
           <div class="agent-card">
             <h3>GitHub Copilot</h3>
@@ -862,7 +869,7 @@
           </div>
           <div class="agent-card">
             <h3>OpenCode, Continue, Aider &amp; CI</h3>
-            <p>action.yml (SARIF) + .opencode/ + .continue/</p>
+            <p>action.yml (single-pass SARIF) + .opencode/ + .continue/</p>
           </div>
         </div>
       </div>
@@ -871,36 +878,42 @@
     <section id="playbooks" class="section">
       <div class="container">
         <div class="section-head">
-          <p class="section-tag">Progressive Disclosure</p>
-          <h2>4 Domain Playbooks Mapped to Industry Standards</h2>
+          <p class="section-tag">Anti-Shallow Protocol &amp; Progressive Disclosure</p>
+          <h2>5 Domain Playbooks Mapped to Industry Standards</h2>
           <p class="section-desc">
-            Phase 0 detects your stack automatically and loads only the matching playbooks to keep agent context windows small and relevant.
+            Phase 0 maps Crown Jewels, trust boundaries, and mutating entrypoints automatically, loading only matching playbooks to synthesize attack chains and keep agent context sharp.
           </p>
         </div>
 
         <div class="playbook-grid">
           <article class="playbook-card">
             <h3>UI, UX &amp; Web Frontend</h3>
-            <p>Responsive layout overflow from 320px to 1920px, relative-luminance contrast, focus occlusion, touch target sizing, hydration hygiene, and SEO/OG metadata.</p>
+            <p>Responsive layout overflow from 320px to 1920px, relative-luminance contrast, HTTP-200 soft-error &amp; sign-out cache races, postMessage/SRI, touch sizing, and SEO/OG.</p>
             <span class="std-pill">WCAG 2.2 AA &bull; Core Web Vitals</span>
           </article>
 
           <article class="playbook-card">
             <h3>Backend, Data &amp; Commerce</h3>
-            <p>Route and Server Action authorization, IDOR checks, SQL/ORM pooling, integer minor-unit pricing, idempotent retries, and raw-body HMAC webhooks.</p>
+            <p>10-variant BOLA/IDOR, 7-path ATO, JWT/OAuth2/WebSocket hardening, IP-pinned SSRF, polyglot deserialization/XXE/SSTI, minor-unit math, idempotency, and raw-body HMAC.</p>
             <span class="std-pill">OWASP Top 10:2021 &bull; CWE</span>
           </article>
 
           <article class="playbook-card">
             <h3>AI Agents, MCP, CLI &amp; Native</h3>
-            <p>Bounded tool-calling loops, prompt-injection data isolation, MCP tool schemas, POSIX/Windows CLI ergonomics, Electron/Tauri IPC, and WebGL disposal.</p>
+            <p>Indirect prompt-injection kill chains, FROZEN_PATHS self-edit bounds, bounded tool loops, MCP auth, CLI ergonomics, Electron/Tauri/Android/Swift, and WebGL disposal.</p>
             <span class="std-pill">OWASP LLM Top 10:2025</span>
           </article>
 
           <article class="playbook-card">
             <h3>Infrastructure, CI &amp; Supply Chain</h3>
-            <p>GitHub Actions SHA pinning, shell script-injection guards, non-root pinned Docker digests, least-privilege IaC, and lockfile provenance integrity.</p>
+            <p>GitHub Actions SHA pinning, script-injection guards, non-root pinned Docker digests, least-privilege IaC, SSR standalone &amp; proxy interlocks, and lockfile provenance.</p>
             <span class="std-pill">SLSA &bull; Supply-Chain Hardening</span>
+          </article>
+
+          <article class="playbook-card">
+            <h3>Security Chains &amp; Ledger Invariants</h3>
+            <p>10 stack-agnostic financial &amp; cryptographic invariants across EVM (.sol/.vy), Rust/Account VMs, Move (.move), Web3 RPCs, and fiat ledgers, plus A&rarr;B&rarr;C chain synthesis and autonomous hacking-agent defense.</p>
+            <span class="std-pill">Ledger Invariants &bull; A&rarr;B&rarr;C Chains</span>
           </article>
         </div>
       </div>
@@ -921,19 +934,55 @@
 
   <script>
     (function () {
+      function copyFallback(text) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        var prevFocus = document.activeElement;
+        ta.focus();
+        ta.select();
+        var ok = false;
+        try {
+          ok = document.execCommand("copy");
+        } catch (err) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+        if (prevFocus && typeof prevFocus.focus === "function") {
+          prevFocus.focus({ preventScroll: true });
+        }
+        return ok;
+      }
+
+      function setStatus(btn, label) {
+        btn.textContent = label;
+        window.setTimeout(function () {
+          btn.textContent = "Copy";
+        }, 1600);
+      }
+
       var buttons = document.querySelectorAll("[data-copy]");
       buttons.forEach(function (btn) {
         btn.addEventListener("click", function () {
           var cmd = btn.getAttribute("data-copy");
-          if (!cmd || !navigator.clipboard) return;
-          navigator.clipboard.writeText(cmd).then(function () {
-            btn.textContent = "Copied";
-            window.setTimeout(function () {
-              btn.textContent = "Copy";
-            }, 1600);
-          }, function () {
-            btn.textContent = "Failed";
-          });
+          if (!cmd) return;
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            navigator.clipboard.writeText(cmd).then(
+              function () {
+                setStatus(btn, "Copied");
+              },
+              function () {
+                setStatus(btn, copyFallback(cmd) ? "Copied" : "Failed");
+              }
+            );
+            return;
+          }
+          setStatus(btn, copyFallback(cmd) ? "Copied" : "Failed");
         });
       });
     })();

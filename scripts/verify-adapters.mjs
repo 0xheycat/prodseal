@@ -84,6 +84,265 @@ function readJson(repoRoot, relPath, errors) {
   }
 }
 
+function stripFencedCodeBlocks(markdownText) {
+  const lines = String(markdownText).replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const out = [];
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (!inFence) {
+      if (fenceMatch) {
+        inFence = true;
+        fenceChar = fenceMatch[1][0];
+        fenceLen = fenceMatch[1].length;
+        out.push("");
+        continue;
+      }
+      out.push(line);
+    } else {
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === fenceChar &&
+        fenceMatch[1].length >= fenceLen &&
+        trimmed.slice(fenceMatch[1].length).trim() === ""
+      ) {
+        inFence = false;
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      out.push("");
+    }
+  }
+  return out.join("\n");
+}
+
+function getInlineCodeRanges(line) {
+  const ranges = [];
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let tickLen = 1;
+      while (i + tickLen < line.length && line[i + tickLen] === "`") tickLen += 1;
+      let j = i + tickLen;
+      let foundClose = false;
+      while (j < line.length) {
+        if (line[j] === "`") {
+          let closeLen = 1;
+          while (j + closeLen < line.length && line[j + closeLen] === "`") closeLen += 1;
+          if (closeLen === tickLen) {
+            ranges.push([i, j + closeLen]);
+            i = j + closeLen;
+            foundClose = true;
+            break;
+          }
+          j += closeLen;
+        } else {
+          j += 1;
+        }
+      }
+      if (!foundClose) i += tickLen;
+    } else {
+      i += 1;
+    }
+  }
+  return ranges;
+}
+
+function isInsideRanges(index, ranges) {
+  for (const [start, end] of ranges) {
+    if (index >= start && index < end) return true;
+  }
+  return false;
+}
+
+function findBalancedParenEnd(line, openParenIdx) {
+  if (line[openParenIdx] !== "(") return -1;
+  let i = openParenIdx + 1;
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+  if (i < line.length && line[i] === "<") {
+    const endAngle = line.indexOf(">", i + 1);
+    if (endAngle === -1) return -1;
+    const closeParen = line.indexOf(")", endAngle + 1);
+    return closeParen;
+  }
+  let depth = 1;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "\\" && i + 1 < line.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function extractRelativeLinkTargets(markdownText) {
+  const stripped = stripFencedCodeBlocks(markdownText);
+  const lines = stripped.split("\n");
+  const targets = [];
+  const linkOpenRe = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(/g;
+  const innerImgOpenRe = /!\[[^\]]*\]\(/g;
+  const htmlImgRe = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"\n]+)"|'([^'\n]+)')/gi;
+  const htmlSourceRe = /<source\b[^>]*?\bsrcset\s*=\s*(?:"([^"\n]+)"|'([^'\n]+)')/gi;
+
+  const parseDest = (rawInner) => {
+    let dest = String(rawInner || "").trim();
+    if (!dest) return "";
+    if (dest.startsWith("<")) {
+      const endAngle = dest.indexOf(">");
+      if (endAngle !== -1) dest = dest.slice(1, endAngle).trim();
+    } else {
+      const wsIdx = dest.search(/\s/);
+      if (wsIdx !== -1) dest = dest.slice(0, wsIdx);
+    }
+    return dest;
+  };
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx];
+    const codeRanges = getInlineCodeRanges(line);
+    linkOpenRe.lastIndex = 0;
+    let m;
+    while ((m = linkOpenRe.exec(line)) !== null) {
+      if (isInsideRanges(m.index, codeRanges)) continue;
+      const openParenIdx = m.index + m[0].length - 1;
+      const closeParenIdx = findBalancedParenEnd(line, openParenIdx);
+      if (closeParenIdx === -1) continue;
+
+      const rawInner = line.slice(openParenIdx + 1, closeParenIdx);
+      const dest = parseDest(rawInner);
+      if (dest) targets.push({ line: lineIdx + 1, target: dest });
+
+      const innerLabel = m[1] || "";
+      if (innerLabel.includes("![")) {
+        innerImgOpenRe.lastIndex = 0;
+        let im;
+        while ((im = innerImgOpenRe.exec(innerLabel)) !== null) {
+          const innerOpenIdx = im.index + im[0].length - 1;
+          const innerCloseIdx = findBalancedParenEnd(innerLabel, innerOpenIdx);
+          if (innerCloseIdx === -1) continue;
+          const innerDest = parseDest(innerLabel.slice(innerOpenIdx + 1, innerCloseIdx));
+          if (innerDest) targets.push({ line: lineIdx + 1, target: innerDest });
+        }
+      }
+    }
+
+    htmlImgRe.lastIndex = 0;
+    while ((m = htmlImgRe.exec(line)) !== null) {
+      if (isInsideRanges(m.index, codeRanges)) continue;
+      const src = (m[1] || m[2] || "").trim();
+      if (src) targets.push({ line: lineIdx + 1, target: src });
+    }
+
+    htmlSourceRe.lastIndex = 0;
+    while ((m = htmlSourceRe.exec(line)) !== null) {
+      if (isInsideRanges(m.index, codeRanges)) continue;
+      const srcset = (m[1] || m[2] || "").trim();
+      if (!srcset) continue;
+      for (const candidate of srcset.split(",")) {
+        const urlPart = candidate.trim().split(/\s+/)[0];
+        if (urlPart) targets.push({ line: lineIdx + 1, target: urlPart });
+      }
+    }
+  }
+  return targets;
+}
+
+export function verifyRelativeMarkdownLinks(repoRoot = REPO_ROOT) {
+  const rootAbs = path.resolve(repoRoot);
+  const rootReal = fs.existsSync(rootAbs) ? fs.realpathSync(rootAbs) : rootAbs;
+
+  const targetFiles = [];
+  for (const rel of [
+    "README.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    `skills/${SKILL_SLUG}/SKILL.md`,
+  ]) {
+    if (fs.existsSync(path.join(rootAbs, rel))) {
+      targetFiles.push(rel);
+    }
+  }
+
+  // Intentionally skip skills/prodseal/templates/audit-report-template.md (example placeholder paths).
+  const refsDir = path.join(rootAbs, "skills", SKILL_SLUG, "references");
+  if (fs.existsSync(refsDir)) {
+    const refFiles = fs
+      .readdirSync(refsDir)
+      .filter((f) => f.endsWith(".md"))
+      .sort(lexCompare);
+    for (const f of refFiles) {
+      targetFiles.push(`skills/${SKILL_SLUG}/references/${f}`);
+    }
+  }
+
+  const errors = [];
+  let linksChecked = 0;
+
+  for (const relFile of targetFiles) {
+    const fullFile = path.join(rootAbs, relFile);
+    const parentDir = path.dirname(fullFile);
+    const content = fs.readFileSync(fullFile, "utf8");
+    const links = extractRelativeLinkTargets(content);
+
+    for (const { line, target } of links) {
+      if (/^(?:https?:\/\/|mailto:|tel:|data:|javascript:|#)/i.test(target)) {
+        continue;
+      }
+      const noAnchor = target.split("#")[0].split("?")[0].trim();
+      if (!noAnchor) continue;
+
+      let decoded = noAnchor;
+      try {
+        decoded = decodeURIComponent(noAnchor);
+      } catch {
+        decoded = noAnchor;
+      }
+
+      linksChecked += 1;
+      const resolved = path.resolve(parentDir, decoded);
+      const relToRoot = path.relative(rootAbs, resolved);
+      if (relToRoot === ".." || relToRoot.startsWith(`..${path.sep}`) || path.isAbsolute(relToRoot)) {
+        errors.push(`${relFile}:${line}: relative markdown link "${target}" escapes repository root`);
+        continue;
+      }
+
+      if (!fs.existsSync(resolved)) {
+        errors.push(
+          `${relFile}:${line}: broken relative markdown link "${target}" (missing ${toPosix(relToRoot)})`
+        );
+        continue;
+      }
+
+      const resolvedReal = fs.realpathSync(resolved);
+      const realRel = path.relative(rootReal, resolvedReal);
+      if (realRel === ".." || realRel.startsWith(`..${path.sep}`) || path.isAbsolute(realRel)) {
+        errors.push(`${relFile}:${line}: relative markdown link "${target}" resolves outside repository root`);
+      }
+    }
+  }
+
+  return {
+    filesChecked: targetFiles.length,
+    linksChecked,
+    errors,
+  };
+}
+
 export function verifyAdapters(repoRoot = REPO_ROOT) {
   const errors = [];
   const checks = [];
@@ -197,15 +456,32 @@ export function verifyAdapters(repoRoot = REPO_ROOT) {
     }
 
     let maxRuleBytes = 0;
+    const forbiddenAdapterTokens = ["<SKILL_DIR>", "./references/", "./templates/", "./scripts/"];
     for (const [relPath, buf] of compiled.entries()) {
       if (relPath.startsWith("dist/adapters/")) {
         if (buf.length > maxRuleBytes) maxRuleBytes = buf.length;
         if (buf.length > RULE_ADAPTER_MAX_BYTES) {
           errors.push(`${relPath} exceeds ${RULE_ADAPTER_MAX_BYTES} bytes (${buf.length} bytes)`);
         }
+        const text = buf.toString("utf8");
+        for (const token of forbiddenAdapterTokens) {
+          if (text.includes(token)) {
+            errors.push(`${relPath} contains unadapted "${token}" reference`);
+          }
+        }
+      } else if (
+        relPath === "dist/claude-project-instructions.md" ||
+        relPath === "dist/universal-full-prompt.md"
+      ) {
+        const text = buf.toString("utf8");
+        if (text.includes("<SKILL_DIR>")) {
+          errors.push(`${relPath} contains unadapted "<SKILL_DIR>" placeholder`);
+        }
       }
     }
-    checks.push(`All workspace rule adapters within budget (max ${maxRuleBytes}/${RULE_ADAPTER_MAX_BYTES} bytes)`);
+    checks.push(
+      `All workspace rule adapters within budget (max ${maxRuleBytes}/${RULE_ADAPTER_MAX_BYTES} bytes) with zero leftover <SKILL_DIR> or ./ links`
+    );
 
     // 5. Verify ZIP integrity & mandatory top-level prodseal/ folder prefix
     const zipBuf = compiled.get("dist/claude-skill.zip");
@@ -265,6 +541,14 @@ export function verifyAdapters(repoRoot = REPO_ROOT) {
     errors.push(`Hardcoded machine/user paths detected:\n  - ${pathLeaks.join("\n  - ")}`);
   } else {
     checks.push(`Zero hardcoded machine/user paths across ${allRepoFiles.length} repository files`);
+  }
+
+  // 7. Verify relative Markdown links across docs, SKILL.md, and playbooks
+  const linkRes = verifyRelativeMarkdownLinks(repoRoot);
+  if (linkRes.errors.length > 0) {
+    errors.push(...linkRes.errors);
+  } else {
+    checks.push(`Relative markdown links verified across ${linkRes.filesChecked} files (${linkRes.linksChecked} links)`);
   }
 
   return {

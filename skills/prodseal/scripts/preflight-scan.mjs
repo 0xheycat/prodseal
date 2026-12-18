@@ -15,51 +15,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  ASSET_EXTS,
-  BUCKETS,
-  CODE_EXTS,
-  CODE_GATE_PATTERNS,
-  CODE_SECURITY_SINKS,
-  CODE_SLOP_PATTERNS,
-  COMMENT_GATE_PATTERNS,
-  COMMENT_TODO_RE,
-  DEFAULT_IGNORE_DIRS,
-  GHA_SHA40_RE,
-  GHA_UNTRUSTED_EXPR_RE,
-  GHA_USES_RE,
-  HASH_COMMENT_EXTS,
-  JS_LIKE_EXTS,
-  NO_REGEX_SLOP_PATTERNS,
-  RAW_SECURITY_SINKS,
-  RULES_CATALOG,
-  SEVERITIES,
-  SKIP_FILES,
-  TERRAFORM_INSECURE_RE,
-  UI_EXTS,
-  UI_TRAP_PATTERNS,
-  buildLineOffsets,
-  compileIgnoreRules,
-  getRuleMeta,
-  indexToLineNumber,
-  isPathIgnored,
-  isPlaceholderSecretValue,
-  matchesSuppression,
-  parseSuppressionLine,
-  redactLineSecrets,
-  sanitizeOutputDetail,
-  stripHashCommentSource,
-  stripJsLikeSource,
+  ASSET_EXTS, BUCKETS, CODE_EXTS, CODE_GATE_PATTERNS, CODE_SECURITY_SINKS,
+  CODE_SLOP_PATTERNS, COMMENT_GATE_PATTERNS, COMMENT_TODO_RE, DEFAULT_IGNORE_DIRS,
+  GHA_SHA40_RE, GHA_UNTRUSTED_EXPR_RE, GHA_USES_RE, HASH_COMMENT_EXTS, JS_LIKE_EXTS,
+  NO_REGEX_SLOP_PATTERNS, RAW_SECURITY_SINKS, RULES_CATALOG, SEVERITIES, SKIP_FILES,
+  TERRAFORM_INSECURE_RE, UI_EXTS, UI_TRAP_PATTERNS, buildLineOffsets, compileIgnoreRules,
+  getRuleMeta, indexToLineNumber, isPathIgnored, isPlaceholderSecretValue,
+  matchesSuppression, parseSuppressionLine, redactLineSecrets, sanitizeOutputDetail,
+  stripHashCommentSource, stripJsLikeSource,
 } from "./rules-catalog.mjs";
 import {
-  EXTRA_MANIFEST_PARENTS,
-  analyzeNativeCodeLine,
-  analyzeXamlFile,
-  analyzeZodPartialDefaults,
-  createTestInventory,
-  detectDotNetManifests,
-  finalizeTestInventory,
-  isUnignoredUploadsDir,
-  recordTestFile,
+  EXTRA_MANIFEST_PARENTS, analyzeNativeCodeLine, analyzePolyglotSecurity,
+  analyzeXamlFile, analyzeZodPartialDefaults, createTestInventory, detectDotNetManifests,
+  detectExtraManifestStacks, detectStacksFromScannedFile, detectWeb3OrAuthFromNpm,
+  detectWeb3OrAuthFromText, finalizeTestInventory, isUnignoredUploadsDir, recordTestFile,
   scanPackageJsonScripts,
 } from "./domain-analyzers.mjs";
 
@@ -77,9 +46,9 @@ function readScannerVersion() {
       if (pkg && typeof pkg.version === "string") return pkg.version;
     }
   } catch {
-    return "1.1.0";
+    return "1.2.0";
   }
-  return "1.1.0";
+  return "1.2.0";
 }
 
 function compareCodepoint(a, b) {
@@ -168,6 +137,7 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
   const stacks = new Set();
   const playbooks = new Set();
   const workspaces = [];
+  let hasAuthSignal = false;
   const addTag = (arch, pb, stack) => {
     if (arch) archetypes.add(arch);
     if (pb) playbooks.add(pb);
@@ -180,7 +150,7 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
     const anyExists = (names) => names.some(existsIn);
     const locFor = (name) => (relPrefix ? `${relPrefix}/${name}` : name);
 
-    if (relPrefix && anyExists(["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml", "build.gradle.kts"])) {
+    if (relPrefix && anyExists(["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml", "build.gradle.kts", "foundry.toml", "Anchor.toml", "Move.toml"])) {
       workspaces.push(relPrefix);
     }
 
@@ -207,6 +177,7 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
           addTag("native-desktop-mobile", "references/ai-agents-cli-native.md", "Desktop / Mobile Native or Hybrid");
           playbooks.add("references/ui-ux-and-web.md");
         }
+        if (detectWeb3OrAuthFromNpm(deps, addTag)) hasAuthSignal = true;
       }
     }
 
@@ -218,6 +189,7 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
       if (/(fastapi|flask|django|sqlalchemy|psycopg|asyncpg|celery)/i.test(pyText)) addTag("backend-data", "references/backend-data-commerce.md");
       if (/(openai|anthropic|google-genai|langchain|langgraph|crewai|mcp|fastmcp|adk)/i.test(pyText)) addTag("ai-agent-mcp", "references/ai-agents-cli-native.md");
       if (/(typer|click|argparse|rich)/i.test(pyText)) addTag("cli-sdk", "references/ai-agents-cli-native.md");
+      if (detectWeb3OrAuthFromText(pyText, addTag)) hasAuthSignal = true;
     }
     if (existsIn("Cargo.toml")) addTag("cli-sdk", "references/ai-agents-cli-native.md", "Rust");
     if (existsIn("go.mod")) addTag("backend-data", "references/backend-data-commerce.md", "Go");
@@ -225,16 +197,26 @@ function detectStacksAndArchetypes(targetDir, ignoreRules, recordFn) {
     if (existsIn("Gemfile")) addTag("backend-data", "references/backend-data-commerce.md", "Ruby");
     if (existsIn("composer.json")) addTag("backend-data", "references/backend-data-commerce.md", "PHP");
     detectDotNetManifests(dir, relPrefix, addTag, workspaces);
+    if (detectExtraManifestStacks(dir, existsIn, anyExists, addTag)) hasAuthSignal = true;
     if (anyExists([".github/workflows", "Dockerfile", "docker-compose.yml", "docker-compose.yaml", "action.yml", "action.yaml", "terraform", "main.tf"])) {
       addTag("infra-ci-supply-chain", "references/infra-ci-supply-chain.md", "Infrastructure / CI / Supply Chain");
     }
   }
 
   return {
-    archetypes: Array.from(archetypes).sort(compareCodepoint),
-    detectedStacks: stacks.size > 0 ? Array.from(stacks).sort(compareCodepoint) : ["General Codebase"],
-    recommendedPlaybooks: Array.from(playbooks).sort(compareCodepoint),
-    workspaces: workspaces.sort(compareCodepoint),
+    hasCliArchetype: archetypes.has("cli-sdk"),
+    addTag,
+    finalize() {
+      if (archetypes.has("commerce-payments") && (archetypes.has("backend-data") || hasAuthSignal)) {
+        playbooks.add("references/security-chains-and-ledger-invariants.md");
+      }
+      return {
+        archetypes: Array.from(archetypes).sort(compareCodepoint),
+        detectedStacks: stacks.size > 0 ? Array.from(stacks).sort(compareCodepoint) : ["General Codebase"],
+        recommendedPlaybooks: Array.from(playbooks).sort(compareCodepoint),
+        workspaces: workspaces.sort(compareCodepoint),
+      };
+    },
   };
 }
 
@@ -279,6 +261,9 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
   const extraIgnoreGlobs = Array.isArray(options.ignore) ? options.ignore : [];
   const saveBaselinePath = options.saveBaseline ? path.resolve(options.saveBaseline) : null;
   const compareBaselinePath = options.compareBaseline ? path.resolve(options.compareBaseline) : null;
+  const sarifOutPath = options.sarifOut ? path.resolve(options.sarifOut) : null;
+  const markdownOutPath = options.markdownOut ? path.resolve(options.markdownOut) : null;
+  const jsonOutPath = options.jsonOut ? path.resolve(options.jsonOut) : null;
 
   const rootGitignoreRules = fs.existsSync(path.join(rootDir, ".gitignore"))
     ? compileIgnoreRules(fs.readFileSync(path.join(rootDir, ".gitignore"), "utf8"), "")
@@ -329,10 +314,12 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     });
   }
 
-  const stackInfo = isSingleFile
-    ? { archetypes: [], detectedStacks: ["Single File"], recommendedPlaybooks: [], workspaces: [] }
+  const stackCollector = isSingleFile
+    ? null
     : detectStacksAndArchetypes(rootDir, walkIgnoreRules, (b, item) => record(b, item));
-  const hasCliArchetype = stackInfo.archetypes.includes("cli-sdk");
+  const hasCliArchetype = stackCollector ? stackCollector.hasCliArchetype : false;
+  let manifestWorkspaces = [];
+  if (stackCollector) manifestWorkspaces = stackCollector.finalize().workspaces;
 
   if (!isSingleFile) {
     for (const relEnv of findGitTrackedEnvFiles(rootDir)) {
@@ -431,6 +418,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     const fileName = path.basename(fullPath);
     if (
       samePath(fullPath, saveBaselinePath) || samePath(fullPath, compareBaselinePath) ||
+      samePath(fullPath, sarifOutPath) || samePath(fullPath, markdownOutPath) || samePath(fullPath, jsonOutPath) ||
       /audit-baseline.*\.json$/i.test(fileName) || SKIP_FILES.has(fileName) ||
       relPosix.endsWith(".min.js") || relPosix.endsWith(".min.css")
     ) {
@@ -531,6 +519,9 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     }
 
     const testOrCfg = isTestOrConfigFile(relPosix);
+    if (stackCollector && !testOrCfg) {
+      detectStacksFromScannedFile(fileName, ext, stackCollector.addTag);
+    }
     const isUi = UI_EXTS.has(ext);
     const isCliFile = isCliEntrypointFile(relPosix, rawLines[0] || "", hasCliArchetype);
 
@@ -581,6 +572,13 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     if (isDockerfile && !testOrCfg) scanDockerfile(rawLines, relPosix);
     if (ext === ".xaml" && !testOrCfg) analyzeXamlFile(rawLines, relPosix, parseSuppressionLine, record);
     if (!testOrCfg && /\.[cm]?[jt]sx?$/.test(ext)) analyzeZodPartialDefaults(content, stripped.codeLines, rawLines, relPosix, parseSuppressionLine, record);
+    if ((isCode || isConfigText) && !testOrCfg) {
+      analyzePolyglotSecurity({
+        ext, relPosix, content, rawLines, codeLines: stripped.codeLines,
+        noRegexLines: stripped.noRegexLines, isCode, isConfigText, isDockerfile, isGha,
+        parseSuppressionLine, recordFn: record,
+      });
+    }
 
     let inReducedMotion = false;
     let reducedDepth = 0;
@@ -789,7 +787,7 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
         scanFile(fullPath, relPosix, dirGitRules);
         continue;
       }
-      recordTestFile(testInventory, relPosix, stackInfo.workspaces);
+      recordTestFile(testInventory, relPosix, manifestWorkspaces);
       if (!isPathIgnored(relPosix, false, dirWalkRules)) {
         scanFile(fullPath, relPosix, dirGitRules);
       }
@@ -822,6 +820,10 @@ export function scanRepo(targetInput = process.cwd(), options = {}) {
     }
     baselineDelta = computeBaselineDelta(prev, findings, counts);
   }
+
+  const stackInfo = stackCollector
+    ? stackCollector.finalize()
+    : { archetypes: [], detectedStacks: ["Single File"], recommendedPlaybooks: [], workspaces: [] };
 
   const report = {
     tool: "prodseal",
@@ -867,23 +869,15 @@ function computeBaselineDelta(prevReport, currentFindings, currentCounts) {
     entry.push(item);
     prevByFp.set(item.fingerprint, entry);
   }
-
   const added = [];
   const unchanged = [];
   for (const item of flattenFindings(currentFindings)) {
     const list = prevByFp.get(item.fingerprint);
-    if (list && list.length > 0) {
-      list.shift();
-      unchanged.push(item);
-    } else {
-      added.push(item);
-    }
+    if (list && list.length > 0) { list.shift(); unchanged.push(item); }
+    else added.push(item);
   }
-
   const resolved = [];
-  for (const list of prevByFp.values()) {
-    for (const item of list) resolved.push(item);
-  }
+  for (const list of prevByFp.values()) resolved.push(...list);
 
   const buckets = {};
   for (const b of BUCKETS) {
@@ -892,14 +886,7 @@ function computeBaselineDelta(prevReport, currentFindings, currentCounts) {
     const diff = currVal - prevVal;
     buckets[b] = { previous: prevVal, current: currVal, delta: diff > 0 ? `+${diff}` : `${diff}` };
   }
-
-  return {
-    summary: { added: added.length, resolved: resolved.length, unchanged: unchanged.length },
-    added,
-    resolved,
-    unchangedCount: unchanged.length,
-    buckets,
-  };
+  return { summary: { added: added.length, resolved: resolved.length, unchanged: unchanged.length }, added, resolved, unchangedCount: unchanged.length, buckets };
 }
 
 export function evaluateFailOn(report, failOn) {
@@ -968,17 +955,11 @@ function buildSarifReport(report) {
     });
   }
 
-  const ruleEntries = (usedRuleIds.size > 0
-    ? Array.from(usedRuleIds).sort(compareCodepoint).map((id) => getRuleMeta(id))
-    : RULES_CATALOG
-  ).map((meta) => {
+  const ruleEntries = (usedRuleIds.size > 0 ? Array.from(usedRuleIds).sort(compareCodepoint).map((id) => getRuleMeta(id)) : RULES_CATALOG).map((meta) => {
     const tags = [meta.bucket, meta.severity, meta.pillar, meta.owasp, meta.cwe, meta.wcag].filter(Boolean);
     return {
-      id: meta.id,
-      name: meta.id,
-      shortDescription: { text: meta.title },
-      fullDescription: { text: meta.remediation },
-      help: { text: meta.remediation },
+      id: meta.id, name: meta.id, shortDescription: { text: meta.title },
+      fullDescription: { text: meta.remediation }, help: { text: meta.remediation },
       defaultConfiguration: { level: sarifLevelFor(meta.severity) },
       properties: { severity: meta.severity, bucket: meta.bucket, pillar: meta.pillar, owasp: meta.owasp, cwe: meta.cwe, wcag: meta.wcag, tags },
     };
@@ -987,10 +968,7 @@ function buildSarifReport(report) {
   return {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
     version: "2.1.0",
-    runs: [{
-      tool: { driver: { name: "prodseal", version: report.version || SCANNER_VERSION, informationUri: "https://github.com/0xheycat/prodseal", rules: ruleEntries } },
-      results,
-    }],
+    runs: [{ tool: { driver: { name: "prodseal", version: report.version || SCANNER_VERSION, informationUri: "https://github.com/0xheycat/prodseal", rules: ruleEntries } }, results }],
   };
 }
 
@@ -1083,6 +1061,9 @@ function printScanHelp() {
       "Options:",
       "  --format <text|json|markdown|sarif>     Output format (default: text)",
       "  --json                                  Shorthand for --format json",
+      "  --sarif-out <path>                      Write SARIF 2.1.0 report to file",
+      "  --markdown-out <path>                   Write Markdown report to file",
+      "  --json-out <path>                       Write JSON report to file",
       "  --fail-on <p0|p1|p2|p3|any|none|bucket> Exit 1 if matching findings exist",
       "  --ignore <glob>                         Additional ignore glob (repeatable)",
       "  --no-limit                              Show all findings in text/markdown output",
@@ -1103,18 +1084,20 @@ function readFlagValue(argv, index, flagName) {
 
 function parseScanArgs(argv) {
   const opts = {
-    targetDir: process.cwd(),
-    positionalSet: false,
-    format: "text",
-    failOn: "none",
-    ignore: [],
-    noLimit: false,
-    saveBaseline: null,
-    compareBaseline: null,
-    help: false,
-    version: false,
+    targetDir: process.cwd(), positionalSet: false, format: "text", failOn: "none",
+    ignore: [], noLimit: false, saveBaseline: null, compareBaseline: null,
+    sarifOut: null, markdownOut: null, jsonOut: null, help: false, version: false,
   };
   const validFormats = new Set(["text", "json", "markdown", "sarif"]);
+  const valueFlags = new Map([
+    ["--fail-on", (v) => { opts.failOn = v; }],
+    ["--ignore", (v) => { opts.ignore.push(v); }],
+    ["--save-baseline", (v) => { opts.saveBaseline = v; }],
+    ["--compare-baseline", (v) => { opts.compareBaseline = v; }],
+    ["--sarif-out", (v) => { opts.sarifOut = v; }],
+    ["--markdown-out", (v) => { opts.markdownOut = v; }],
+    ["--json-out", (v) => { opts.jsonOut = v; }],
+  ]);
 
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -1126,14 +1109,14 @@ function parseScanArgs(argv) {
       const v = (a === "--format" ? readFlagValue(argv, i++, "--format") : a.slice("--format=".length)).toLowerCase();
       if (!validFormats.has(v)) throw new Error(`Invalid --format "${v}". Expected text, json, markdown, or sarif.`);
       opts.format = v;
-    } else if (a === "--fail-on" || a.startsWith("--fail-on=")) {
-      opts.failOn = a === "--fail-on" ? readFlagValue(argv, i++, "--fail-on") : a.slice("--fail-on=".length);
-    } else if (a === "--ignore" || a.startsWith("--ignore=")) {
-      opts.ignore.push(a === "--ignore" ? readFlagValue(argv, i++, "--ignore") : a.slice("--ignore=".length));
-    } else if (a === "--save-baseline" || a.startsWith("--save-baseline=")) {
-      opts.saveBaseline = a === "--save-baseline" ? readFlagValue(argv, i++, "--save-baseline") : a.slice("--save-baseline=".length);
-    } else if (a === "--compare-baseline" || a.startsWith("--compare-baseline=")) {
-      opts.compareBaseline = a === "--compare-baseline" ? readFlagValue(argv, i++, "--compare-baseline") : a.slice("--compare-baseline=".length);
+    } else if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const flag = eq === -1 ? a : a.slice(0, eq);
+      const setter = valueFlags.get(flag);
+      if (!setter) throw new Error(`Unknown flag "${a}". Run with --help to see supported options.`);
+      const val = eq === -1 ? readFlagValue(argv, i++, flag) : a.slice(eq + 1);
+      if (!val) throw new Error(`Missing value for ${flag}`);
+      setter(val);
     } else if (a.startsWith("-")) {
       throw new Error(`Unknown flag "${a}". Run with --help to see supported options.`);
     } else if (!opts.positionalSet) {
@@ -1154,43 +1137,44 @@ export async function runScanCli(argv = process.argv.slice(2)) {
     process.stderr.write(`Error: ${err.message}\n`);
     return 2;
   }
-  if (opts.help) {
-    printScanHelp();
-    return 0;
-  }
-  if (opts.version) {
-    process.stdout.write(`prodseal v${SCANNER_VERSION}\n`);
-    return 0;
-  }
+  if (opts.help) { printScanHelp(); return 0; }
+  if (opts.version) { process.stdout.write(`prodseal v${SCANNER_VERSION}\n`); return 0; }
 
   let report;
   let failEval;
+  const formattedCache = new Map();
+  const render = (fmt) => {
+    if (!formattedCache.has(fmt)) formattedCache.set(fmt, formatReport(report, fmt, { noLimit: opts.noLimit }));
+    return formattedCache.get(fmt);
+  };
   try {
     report = scanRepo(opts.targetDir, {
       ignore: opts.ignore,
       saveBaseline: opts.saveBaseline,
       compareBaseline: opts.compareBaseline,
+      sarifOut: opts.sarifOut,
+      markdownOut: opts.markdownOut,
+      jsonOut: opts.jsonOut,
     });
     failEval = evaluateFailOn(report, opts.failOn);
+    for (const [outPath, fmt] of [[opts.sarifOut, "sarif"], [opts.markdownOut, "markdown"], [opts.jsonOut, "json"]]) {
+      if (!outPath) continue;
+      const resolvedOut = path.resolve(outPath);
+      fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+      fs.writeFileSync(resolvedOut, render(fmt), "utf8");
+    }
   } catch (err) {
     process.stderr.write(`Error: ${err.message}\n`);
     return 2;
   }
 
-  process.stdout.write(formatReport(report, opts.format, { noLimit: opts.noLimit }));
+  process.stdout.write(render(opts.format));
   return failEval.shouldFail ? 1 : 0;
 }
 
-const isDirectExecution =
-  process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url));
-
+const isDirectExecution = process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url));
 if (isDirectExecution) {
   runScanCli(process.argv.slice(2))
-    .then((code) => {
-      if (typeof code === "number" && code !== 0) process.exitCode = code;
-    })
-    .catch((err) => {
-      process.stderr.write(`Fatal error: ${err && err.message ? err.message : String(err)}\n`);
-      process.exitCode = 2;
-    });
+    .then((code) => { if (typeof code === "number" && code !== 0) process.exitCode = code; })
+    .catch((err) => { process.stderr.write(`Fatal error: ${err && err.message ? err.message : String(err)}\n`); process.exitCode = 2; });
 }
