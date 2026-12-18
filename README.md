@@ -49,7 +49,16 @@ Combines a **96-rule zero-dependency static engine**, **headless CDP DOM & runti
 
 <br/><br/>
 
-<img src="./assets/demo.gif" alt="prodseal CLI scan and readiness score demo" width="840" />
+<a href="https://github.com/0xheycat/prodseal/releases/download/v1.2.0/prodseal-v1.2-launch.mp4" title="Watch Full HD 1080p Launch Film with Sound (MP4)">
+  <picture>
+    <source type="image/webp" srcset="./assets/demo.webp">
+    <img src="./assets/demo.gif" alt="ProdSeal v1.2.0 launch film: 96-rule preflight scan, cross-layer A->B->C exploit X-Ray, headless CDP DOM audit, 15 official AI agent platforms, and 59/100 BLOCKED to 97/100 SHIP READY remediation" width="880" />
+  </picture>
+</a>
+
+<br/>
+
+<sub>🎬 <a href="https://github.com/0xheycat/prodseal/releases/download/v1.2.0/prodseal-v1.2-launch.mp4"><strong>Watch / Download Full HD 1080p Launch Film with Sound (MP4)</strong></a></sub>
 
 </div>
 
